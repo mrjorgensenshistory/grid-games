@@ -435,8 +435,10 @@ table.crit td.c{width:40px;text-align:center;}
       <div class="boardbar" style="margin-bottom:1vh;">
         <button class="modebtn on" id="modeMove">MOVE</button>
         <button class="modebtn" id="modeArrow">DRAW ARROW</button>
+        <button class="modebtn" id="modeReturn">SEND TO TRAY</button>
         <button class="btn teal" id="autoSpine">LAY OUT THE SPINE</button>
         <button class="btn" id="clearSel">DESELECT</button>
+        <button class="btn" id="undoBtn">UNDO</button>
         <span class="boardhint">In <b>DRAW ARROW</b>: click the cause, then the effect. Click an arrow to flip (F) or delete it.</span>
       </div>
       <div id="coach" class="hide"></div>
@@ -540,7 +542,7 @@ var CRITERIA=[
 
 /* ---------------- state ---------------- */
 var BASEKEY='gridgame-'+CFG.slug+'-v1';
-var S={sid:'',name:'',period:'',pos:{},arrows:[],expl:{},loops:{},trayWhy:{},
+var S={sid:'',name:'',period:'',pos:{},arrows:[],expl:{},loops:{},trayWhy:{},undo:[],
        crit:[false,false,false,false,false,false,false],spineChecked:false,
        t0:0,pastes:{expl:0,chars:0},stage:0};
 function slotKey(){return BASEKEY+(S.sid?'::'+String(S.sid).replace(/\D/g,''):'');}
@@ -721,9 +723,12 @@ function setMode(m){
   mode=m;srcId=null;
   document.getElementById('modeMove').classList.toggle('on',m==='move');
   document.getElementById('modeArrow').classList.toggle('on',m==='arrow');
+  document.getElementById('modeReturn').classList.toggle('on',m==='return');
   clearSrc();
-  coach(m==='arrow'?'Click the <b>cause</b> first, then the <b>effect</b>.':'');
+  coach(m==='arrow'?'Click the <b>cause</b> first, then the <b>effect</b>.':
+       (m==='return'?'Click a tile to send it back to the tray. Click <b>MOVE</b> when you are done.':''));
 }
+document.getElementById('modeReturn').addEventListener('click',function(){setMode('return');});
 document.getElementById('clearSel').addEventListener('click',function(){
   srcId=null;selArrow=-1;clearSrc();drawArrows();coach('');});
 function clearSrc(){var n=board.querySelectorAll('.node');
@@ -740,9 +745,29 @@ function makeNode(item,inTray){
   else d.addEventListener('pointerdown',function(e){trayGrab(e,item.id);});
   return d;
 }
+/* 2026-12-09: a tile can end up parked outside the board (window resized or zoomed
+   after it was placed, or an auto-layout measured a hidden board). #board is
+   overflow:hidden, so such a tile is invisible AND undraggable \u2014 it reads as
+   "locked" or "deleted". Pull every tile back inside the current board on each
+   layout, and drop any entry whose position is unusable. */
+function clampPositions(){
+  var r=board.getBoundingClientRect();
+  if(r.width<NW+8||r.height<NH+8)return;
+  var maxX=Math.round(r.width-NW-2),maxY=Math.round(r.height-NH-2),ch=false;
+  for(var id in S.pos){
+    var p=S.pos[id];
+    if(!p||typeof p.x!=='number'||typeof p.y!=='number'||isNaN(p.x)||isNaN(p.y)){
+      delete S.pos[id];ch=true;continue;}
+    var nx=Math.max(2,Math.min(maxX,Math.round(p.x))),ny=Math.max(2,Math.min(maxY,Math.round(p.y)));
+    if(nx!==p.x||ny!==p.y){S.pos[id]={x:nx,y:ny};ch=true;}
+  }
+  if(ch)save();
+}
 function layoutBoard(){
   var old=board.querySelectorAll('.node');for(var i=0;i<old.length;i++)old[i].remove();
-  for(var id in S.pos){var it=node(id);if(it)board.appendChild(makeNode(it,false));}
+  clampPositions();
+  for(var id in S.pos){var it=node(id);if(!it)continue;
+    try{board.appendChild(makeNode(it,false));}catch(err){delete S.pos[id];}}
   var tray=document.getElementById('tray');
   tray.innerHTML='<div class="traylab">TRAY — drag a piece onto the board to use it. Anything you believe did not cause anything can stay here.</div>';
   ALL.forEach(function(it){if(!S.pos[it.id])tray.appendChild(makeNode(it,true));});
@@ -768,10 +793,20 @@ function trayGrab(e,id){
   }
   document.addEventListener('pointermove',mv);document.addEventListener('pointerup',up);
 }
+function returnToTray(id){
+  var n=S.arrows.filter(function(a){return a.f===id||a.t===id;}).length;
+  if(n&&!confirm(labelOf(id)+' has '+n+' arrow'+(n>1?'s':'')+' attached.\n\nSend it back to the tray and remove '+(n>1?'those arrows':'that arrow')+'?'))return;
+  snap();
+  S.arrows=S.arrows.filter(function(a){return a.f!==id&&a.t!==id;});
+  delete S.pos[id];delete S.trayWhy[id];save();
+  layoutBoard();drawArrows();updateChips();markDone();
+  coach('<b>'+labelOf(id)+'</b> is back in the tray. Still in <b>SEND TO TRAY</b> mode \u2014 click <b>MOVE</b> to drag again.');
+}
 function attachNode(d){
   var id=d.dataset.id;
   d.addEventListener('pointerdown',function(e){
     if(mode==='arrow'){e.preventDefault();pickArrow(id);return;}
+    if(mode==='return'){e.preventDefault();returnToTray(id);return;}
     e.preventDefault();
     var r=board.getBoundingClientRect(),dx=e.clientX-(r.left+d.offsetLeft),dy=e.clientY-(r.top+d.offsetTop);
     d.classList.add('dragging');var moved=false;
@@ -786,12 +821,9 @@ function attachNode(d){
     }
     document.addEventListener('pointermove',mv);document.addEventListener('pointerup',up);
   });
-  d.addEventListener('dblclick',function(e){
-    if(mode==='arrow')return;e.preventDefault();
-    S.arrows=S.arrows.filter(function(a){return a.f!==id&&a.t!==id;});
-    delete S.pos[id];delete S.trayWhy[id];save();
-    layoutBoard();drawArrows();updateChips();markDone();
-  });
+  /* 2026-12-09: double-click NO LONGER removes a tile. Kids were double-clicking to
+     try to move a piece and losing it. Use the SEND TO TRAY mode button instead. */
+  d.addEventListener('dblclick',function(e){e.preventDefault();});
 }
 function pickArrow(id){
   if(srcId===null){srcId=id;clearSrc();
@@ -802,7 +834,13 @@ function pickArrow(id){
   for(var i=0;i<S.arrows.length;i++){
     if((S.arrows[i].f===f&&S.arrows[i].t===t)||(S.arrows[i].f===t&&S.arrows[i].t===f)){dup=i;break;}
   }
-  if(dup>=0){S.arrows[dup]={f:f,t:t};coach('Arrow updated: <b>'+labelOf(f)+'</b> &rarr; <b>'+labelOf(t)+'</b>');}
+  if(dup>=0){
+    /* drawing an arrow the other way round flips the existing one; carry its
+       sentence across instead of silently orphaning it */
+    var was=S.arrows[dup];
+    if(was.f!==f){snap();var ok=arrowKey(was),nk2=f+'>'+t;
+      if(S.expl[ok]&&!S.expl[nk2]){S.expl[nk2]=S.expl[ok];delete S.expl[ok];}}
+    S.arrows[dup]={f:f,t:t};coach('Arrow updated: <b>'+labelOf(f)+'</b> &rarr; <b>'+labelOf(t)+'</b>');}
   else{S.arrows.push({f:f,t:t});
     coach('<b>'+labelOf(f)+'</b> caused <b>'+labelOf(t)+'</b>. Explain it on the Explain screen.');}
   srcId=null;clearSrc();save();drawArrows();updateChips();markDone();
@@ -850,13 +888,13 @@ document.addEventListener('keydown',function(e){
   var tag=(e.target&&e.target.tagName)||'';
   if(tag==='TEXTAREA'||tag==='INPUT'||tag==='SELECT')return;
   if(e.key==='f'||e.key==='F'){
-    var old=arrowKey(a),t=a.f;a.f=a.t;a.t=t;var nk=arrowKey(a);
+    snap();var old=arrowKey(a),t=a.f;a.f=a.t;a.t=t;var nk=arrowKey(a);
     if(S.expl[old]){S.expl[nk]=S.expl[old];delete S.expl[old];}
     save();drawArrows();updateChips();
     coach('Flipped: <b>'+labelOf(a.f)+'</b> &rarr; <b>'+labelOf(a.t)+'</b>');
   }
   if(e.key==='Delete'||e.key==='Backspace'){
-    delete S.expl[arrowKey(a)];S.arrows.splice(selArrow,1);selArrow=-1;
+    snap();delete S.expl[arrowKey(a)];S.arrows.splice(selArrow,1);selArrow=-1;
     save();drawArrows();updateChips();markDone();coach('');
   }
 });
@@ -865,16 +903,78 @@ board.addEventListener('click',function(e){
     selArrow=-1;srcId=null;clearSrc();drawArrows();
     coach(mode==='arrow'?'Click the <b>cause</b> first, then the <b>effect</b>.':'');}
 });
+/* 2026-12-09 REBUILT, NON-DESTRUCTIVE. The old version overwrote the position of
+   every spine tile unconditionally and dropped them on the board perimeter on top of
+   whatever was already there \u2014 it teleported a student's own tiles and buried
+   others underneath (same size, same shape, so it looked like deletion). It also
+   fired with a zero-size rect if the button still had keyboard focus and Enter was
+   pressed from another stage, sending tiles to negative coordinates outside the
+   clipped board. Now: never moves a tile that is already placed, never covers one,
+   and refuses to run unless the board is actually measurable. */
 document.getElementById('autoSpine').addEventListener('click',function(){
-  var r=board.getBoundingClientRect(),n=SPINE_ORDER.length;
-  var top=Math.ceil(n/2),bot=n-top;
-  var gxT=(r.width-NW-20)/Math.max(1,top-1), gxB=(r.width-NW-20)/Math.max(1,bot-1);
-  SPINE_ORDER.forEach(function(id,i){
-    if(i<top)S.pos[id]={x:Math.round(10+i*gxT),y:6};
-    else{var k=i-top;S.pos[id]={x:Math.round(10+(bot-1-k)*gxB),y:Math.round(r.height-NH-8)};}
+  this.blur();   /* so a later Enter/Space cannot re-fire this from another stage */
+  var r=board.getBoundingClientRect();
+  if(r.width<NW+40||r.height<NH+40){
+    coach('Open <b>The Board</b> first, then lay out the spine.');return;}
+  var maxX=Math.round(r.width-NW-2),maxY=Math.round(r.height-NH-2);
+  var taken=[],already=[],nofit=[],added=0;
+  for(var pid in S.pos){var pp=S.pos[pid];if(pp)taken.push({x:pp.x,y:pp.y});}
+  function free(x,y){
+    for(var i=0;i<taken.length;i++)
+      if(Math.abs(taken[i].x-x)<NW-10&&Math.abs(taken[i].y-y)<NH-10)return false;
+    return true;
+  }
+  SPINE_ORDER.forEach(function(id){if(S.pos[id])already.push(labelOf(id));});
+  var need=SPINE_ORDER.filter(function(id){return !S.pos[id];});
+  if(need.length)snap();
+  var topN=Math.ceil(need.length/2),botN=need.length-topN;
+  var gxT=(r.width-NW-20)/Math.max(1,topN-1),gxB=(r.width-NW-20)/Math.max(1,botN-1);
+  need.forEach(function(id,i){
+    var cands=[];
+    if(i<topN)cands.push({x:Math.round(10+i*gxT),y:6});
+    else{var k=i-topN;cands.push({x:Math.round(10+(botN-1-k)*gxB),y:maxY});}
+    for(var gy=6;gy<=maxY;gy+=Math.round(NH*0.9))
+      for(var gx=6;gx<=maxX;gx+=Math.round(NW*0.9))cands.push({x:gx,y:gy});
+    for(var c=0;c<cands.length;c++){
+      var x=Math.max(2,Math.min(maxX,cands[c].x)),y=Math.max(2,Math.min(maxY,cands[c].y));
+      if(free(x,y)){S.pos[id]={x:x,y:y};taken.push({x:x,y:y});added++;return;}
+    }
+    nofit.push(labelOf(id));
   });
   save();layoutBoard();drawArrows();updateChips();markDone();
-  coach('Spine laid out. Connect them in order, then hang the other pieces off it.');
+  var msg;
+  if(!added&&already.length===SPINE_ORDER.length)
+    msg='Every spine event is already on your board. <b>Nothing was moved.</b>';
+  else{
+    msg='Put '+added+' spine event'+(added===1?'':'s')+' in empty space.';
+    if(already.length)msg+=' Left the '+already.length+' you had already placed exactly where '+(already.length===1?'it was':'they were')+'.';
+    msg+=' Connect them in order, then hang the other pieces off the spine.';
+  }
+  if(nofit.length)msg+=' No empty room for: '+nofit.join(', ')+' \u2014 make space and drag '+(nofit.length===1?'it':'them')+' in from the tray.';
+  coach(msg);
+});
+
+/* ---------- undo (2026-12-09) ----------
+   A snapshot of the board is taken before anything that removes or rewrites work:
+   tile sent to tray, arrow deleted or flipped, spine laid out. Last 20 are kept
+   inside the save itself, so UNDO still works after a reload. */
+function snap(){
+  try{
+    if(!S.undo)S.undo=[];
+    S.undo.push(JSON.stringify({pos:S.pos,arrows:S.arrows,expl:S.expl,loops:S.loops,trayWhy:S.trayWhy}));
+    while(S.undo.length>20)S.undo.shift();
+  }catch(e){}
+}
+document.getElementById('undoBtn').addEventListener('click',function(){
+  this.blur();
+  if(!S.undo||!S.undo.length){coach('Nothing to undo.');return;}
+  try{
+    var o=JSON.parse(S.undo.pop());
+    S.pos=o.pos||{};S.arrows=o.arrows||[];S.expl=o.expl||{};S.loops=o.loops||{};S.trayWhy=o.trayWhy||{};
+  }catch(e){coach('Could not undo that step.');return;}
+  srcId=null;selArrow=-1;save();
+  layoutBoard();drawArrows();updateChips();markDone();
+  coach('Undone. '+(S.undo.length?S.undo.length+' more step'+(S.undo.length===1?'':'s')+' can be undone.':'That was the last step saved.'));
 });
 
 /* ---------- graph analysis ---------- */
