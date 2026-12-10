@@ -285,7 +285,7 @@ table.ex th{background:var(--panel2);color:var(--teal);}
 /* explanations / loops / tray-left */
 .expl{position:relative;background:var(--panel2);border:2px solid var(--line);border-radius:12px;
   padding:1.1vh 1vw;margin-bottom:1.1vh;}
-.expl::before{content:none;}
+.expl::before{content:none!important;}
 .expl .lab{font-size:1.8vh;font-weight:900;color:var(--pinkhot);margin-bottom:.4vh;}
 .expl .frame{font-size:1.6vh;color:#9c90b8;font-style:italic;margin-bottom:.5vh;}
 .expl textarea{width:100%;min-height:7vh;background:#120e1c;border:1.5px solid var(--line);border-radius:8px;
@@ -416,7 +416,7 @@ table.crit td.c{width:40px;text-align:center;}
   <div class="screen" id="s1">
     <div class="card">
       <h3>The Spine</h3>
-      <p>These ten carried the whole semester. Drag them into the order they happened. Check yourself as
+      <p>These five carried this part of the semester. Drag them into the order they happened. Check yourself as
       many times as you like. Nothing is recorded until you submit.</p>
       <div class="spinewrap" id="spinelist"></div>
       <div class="boardbar" style="margin-top:1.2vh;">
@@ -438,8 +438,10 @@ table.crit td.c{width:40px;text-align:center;}
         <button class="btn teal" id="autoSpine">LAY OUT THE SPINE</button>
         <button class="btn" id="clearSel">DESELECT</button>
         <button class="btn" id="undoBtn">UNDO</button>
-        <span class="boardhint">In <b>DRAW ARROW</b>: click the cause, then the effect. Click an arrow to flip (F) or delete it.</span>
+        <button class="btn" id="startOver">START OVER</button>
+        <span class="boardhint">In <b>DRAW ARROW</b>: click the cause, then the effect. Click an arrow, then press F to flip it or Backspace to delete it.</span>
       </div>
+      <div id="zoomwarn" style="display:none;background:#F2C14E;color:#1a1200;font-weight:800;border-radius:10px;padding:1vh 1vw;margin:0 0 1vh;font-size:15px;line-height:1.35;">This screen is zoomed in, so the board is small. Press <b>Ctrl</b> and <b>0</b> to fix it. If everything still looks big, press <b>Ctrl</b>, <b>Shift</b> and <b>0</b>.</div>
       <div id="coach" class="hide"></div>
       <div id="board">
         <svg id="arrowlayer"><defs>
@@ -501,6 +503,7 @@ table.crit td.c{width:40px;text-align:center;}
         <span class="boardhint">Choose <b>Save as PDF</b>, then turn it in on Google Classroom.</span>
       </div>
       <div class="warn" id="finishWarn"></div>
+      <div id="submitMsg" style="display:none;color:#fff;font-weight:700;border-radius:12px;padding:1.6vh 1.2vw;margin-top:1.2vh;font-size:18px;line-height:1.4;"></div>
     </div>
   </div>
 </div>
@@ -543,7 +546,7 @@ var CRITERIA=[
 var BASEKEY='gridgame-'+CFG.slug+'-v1';
 var S={sid:'',name:'',period:'',pos:{},arrows:[],expl:{},loops:{},trayWhy:{},undo:[],
        crit:[false,false,false,false,false,false,false],spineChecked:false,
-       t0:0,pastes:{expl:0,chars:0},stage:0};
+       t0:0,pastes:{expl:0,chars:0},pasteLog:[],tabs:{n:0,secs:0},lastSubmit:'',stage:0};
 function slotKey(){return BASEKEY+(S.sid?'::'+String(S.sid).replace(/\D/g,''):'');}
 function save(){try{localStorage.setItem(slotKey(),JSON.stringify(S));}catch(e){}}
 function pruneGone(){
@@ -554,7 +557,7 @@ function pruneGone(){
   for(k in S.expl){var p=k.indexOf('film:')===0?[k.slice(5)]:k.split('>');
     if(!p.every(function(x){return ok[x];}))delete S.expl[k];}
   for(k in S.loops)if(!k.split('>').every(function(x){return ok[x];}))delete S.loops[k];
-  S.undo=[];
+  if(!Array.isArray(S.undo))S.undo=[];
 }
 function loadSlot(sid){
   try{
@@ -673,8 +676,38 @@ document.addEventListener('paste',function(e){
   if(t.tagName!=='TEXTAREA'&&t.tagName!=='INPUT')return;
   if(!t.closest('.expl')&&!t.closest('.loopbox')&&!t.closest('.trayleft'))return;
   var txt='';try{txt=((e.clipboardData||window.clipboardData).getData('text')||'');}catch(err){}
-  S.pastes.expl=(S.pastes.expl||0)+1;S.pastes.chars=(S.pastes.chars||0)+txt.length;save();
+  S.pastes.expl=(S.pastes.expl||0)+1;S.pastes.chars=(S.pastes.chars||0)+txt.length;
+  /* 2026-12-10 (Mike): keep WHICH box each paste went into and the exact words pasted
+     (first 500 characters of each), so the tracker can show them beside the sentence. */
+  try{
+    if(!Array.isArray(S.pasteLog))S.pasteLog=[];
+    if(S.pasteLog.length<300)S.pasteLog.push({k:t.getAttribute('data-pk')||'',n:txt.length,x:txt.slice(0,500),
+      m:S.t0?Math.round((Date.now()-S.t0)/1000):0});
+  }catch(err){}
+  save();
 },true);
+
+/* ---------------- tab-out watcher (counts, never blocks, never shown to the student) ----------------
+   2026-12-10 (Mike). Counts each time the student leaves this tab or window for 2 seconds
+   or more, and the total seconds away. A page cannot see WHERE they went. Printing the
+   report is not counted. */
+var awayAt=0,printingNow=false;
+function tabCheck(){
+  try{
+    if(printingNow)return;
+    if(!S.tabs||typeof S.tabs!=='object')S.tabs={n:0,secs:0};
+    var away=document.hidden||!document.hasFocus();
+    if(away){if(!awayAt)awayAt=Date.now();}
+    else if(awayAt){
+      var d=Math.round((Date.now()-awayAt)/1000);awayAt=0;
+      if(d>=2&&S.sid){S.tabs.n=(S.tabs.n||0)+1;S.tabs.secs=(S.tabs.secs||0)+d;save();}
+    }
+  }catch(e){}
+}
+document.addEventListener('visibilitychange',tabCheck);
+window.addEventListener('blur',tabCheck);window.addEventListener('focus',tabCheck);
+window.addEventListener('beforeprint',function(){printingNow=true;awayAt=0;});
+window.addEventListener('afterprint',function(){setTimeout(function(){printingNow=false;awayAt=0;},1500);});
 
 /* ================= STAGE 1 : spine ordering ================= */
 var spineDraft=null;
@@ -760,18 +793,85 @@ function makeNode(item,inTray){
    overflow:hidden, so such a tile is invisible AND undraggable \u2014 it reads as
    "locked" or "deleted". Pull every tile back inside the current board on each
    layout, and drop any entry whose position is unusable. */
+/* 2026-12-10: the first version of this pushed every out-of-bounds tile straight to
+   the nearest edge. When the board was narrower than when the tiles were placed
+   (browser zoomed in, smaller window), several tiles landed on the same edge spot,
+   one on top of another, and looked deleted. Now a tile that has to come back inside
+   is only ever put on EMPTY space: nearest free spot first, and if the board is too
+   small to hold everything, a staggered stack where every tile still shows an edge
+   to grab. Tiles already inside the board are never touched. */
+var rescuedCount=0;
+/* 2026-12-10: the board had a fixed 420px minimum height. On a zoomed-in screen that
+   is taller than the visible window, so the lower part of the board sat below the
+   bottom of the screen: tiles dragged or auto-placed there looked like they vanished.
+   The board is now never taller than the space actually visible under its top edge,
+   and a warning tells the student how to reset the zoom. */
+function fitBoard(){
+  try{
+    var w=document.getElementById('zoomwarn');
+    var small=window.innerHeight<560||window.innerWidth<1000;
+    if(w)w.style.display=small?'block':'none';
+    board.style.height='';board.style.minHeight='';
+    var r=board.getBoundingClientRect();
+    if(!r.width||!r.height)return;
+    var avail=Math.floor(window.innerHeight-(r.top+(window.scrollY||window.pageYOffset||0))-10);
+    if(avail<r.height){var hh=Math.max(NH*2+20,avail);board.style.minHeight='0';board.style.height=hh+'px';}
+  }catch(e){}
+}
 function clampPositions(){
+  rescuedCount=0;
+  fitBoard();
   var r=board.getBoundingClientRect();
   if(r.width<NW+8||r.height<NH+8)return;
-  var maxX=Math.round(r.width-NW-2),maxY=Math.round(r.height-NH-2),ch=false;
+  var maxX=Math.round(r.width-NW-2),maxY=Math.round(r.height-NH-2),ch=false,inside=[],outside=[];
   for(var id in S.pos){
     var p=S.pos[id];
     if(!p||typeof p.x!=='number'||typeof p.y!=='number'||isNaN(p.x)||isNaN(p.y)){
       delete S.pos[id];ch=true;continue;}
-    var nx=Math.max(2,Math.min(maxX,Math.round(p.x))),ny=Math.max(2,Math.min(maxY,Math.round(p.y)));
-    if(nx!==p.x||ny!==p.y){S.pos[id]={x:nx,y:ny};ch=true;}
+    var rx=Math.round(p.x),ry=Math.round(p.y);
+    if(rx>=2&&rx<=maxX&&ry>=2&&ry<=maxY){
+      if(rx!==p.x||ry!==p.y){S.pos[id]={x:rx,y:ry};ch=true;}
+      inside.push({x:rx,y:ry});
+    }else outside.push(id);
   }
+  function free(x,y){
+    for(var i=0;i<inside.length;i++)
+      if(Math.abs(inside[i].x-x)<NW-10&&Math.abs(inside[i].y-y)<NH-10)return false;
+    return true;
+  }
+  outside.forEach(function(id){
+    var p=S.pos[id];
+    var cx=Math.max(2,Math.min(maxX,Math.round(p.x))),cy=Math.max(2,Math.min(maxY,Math.round(p.y)));
+    var best=null,bd=1e12;
+    if(free(cx,cy))best={x:cx,y:cy};
+    else{
+      for(var gy=2;gy<=maxY;gy+=18)for(var gx=2;gx<=maxX;gx+=18){
+        if(!free(gx,gy))continue;
+        var d=(gx-cx)*(gx-cx)+(gy-cy)*(gy-cy);if(d<bd){bd=d;best={x:gx,y:gy};}
+      }
+    }
+    if(!best){
+      /* no fully empty space left: take the spot that overlaps its neighbours least,
+         so as much of every tile as possible stays visible and grabbable */
+      var bo=1e12;
+      for(var hy=2;hy<=maxY;hy+=14)for(var hx=2;hx<=maxX;hx+=14){
+        var worst=0;
+        for(var q=0;q<inside.length;q++){
+          var ox=NW-Math.abs(inside[q].x-hx),oy=NH-Math.abs(inside[q].y-hy);
+          if(ox>0&&oy>0&&ox*oy>worst)worst=ox*oy;
+        }
+        if(worst<bo){bo=worst;best={x:hx,y:hy};}
+      }
+      if(!best)best={x:cx,y:cy};
+    }
+    /* a nudge of a few pixels (the board's height shifts slightly as the page reflows)
+       is not worth a warning; only count real relocations */
+    if(Math.abs(best.x-p.x)+Math.abs(best.y-p.y)>40)rescuedCount++;
+    S.pos[id]=best;inside.push(best);ch=true;
+  });
   if(ch)save();
+  if(rescuedCount)coach('Your board is smaller than when you placed these, so <b>'+rescuedCount+' tile'+(rescuedCount===1?' was':'s were')+
+    ' moved</b> to stay on screen. Nothing was deleted. If your screen is zoomed in, press <b>Ctrl</b> and <b>0</b> to reset it.');
 }
 function layoutBoard(){
   var old=board.querySelectorAll('.node');for(var i=0;i<old.length;i++)old[i].remove();
@@ -887,7 +987,7 @@ function drawArrows(){
     function onPick(ev){
       ev.stopPropagation();selArrow=(selArrow===i?-1:i);drawArrows();
       coach(selArrow===i?(labelOf(a.f)+' &rarr; '+labelOf(a.t)+
-        ' &nbsp;<b>F</b> = flip &nbsp; <b>Delete</b> = remove'):'');
+        ' &nbsp;<b>F</b> = flip &nbsp; <b>Backspace</b> = remove'):'');
     }
     hit.addEventListener('click',onPick);path.addEventListener('click',onPick);
     svg.appendChild(hit);svg.appendChild(path);
@@ -960,6 +1060,7 @@ document.getElementById('autoSpine').addEventListener('click',function(){
     if(already.length)msg+=' Left the '+already.length+' you had already placed exactly where '+(already.length===1?'it was':'they were')+'.';
     msg+=' Connect them in order, then hang the other pieces off the spine.';
   }
+  if(rescuedCount)msg+=' Your board is smaller than before, so '+rescuedCount+' tile'+(rescuedCount===1?' was':'s were')+' moved to stay on screen. Nothing was deleted.';
   if(nofit.length)msg+=' No empty room for: '+nofit.join(', ')+' \u2014 make space and drag '+(nofit.length===1?'it':'them')+' in from the tray.';
   coach(msg);
 });
@@ -982,9 +1083,31 @@ document.getElementById('undoBtn').addEventListener('click',function(){
     var o=JSON.parse(S.undo.pop());
     S.pos=o.pos||{};S.arrows=o.arrows||[];S.expl=o.expl||{};S.loops=o.loops||{};S.trayWhy=o.trayWhy||{};
   }catch(e){coach('Could not undo that step.');return;}
-  srcId=null;selArrow=-1;save();
+  pruneGone();srcId=null;selArrow=-1;save();
   layoutBoard();drawArrows();updateChips();markDone();
   coach('Undone. '+(S.undo.length?S.undo.length+' more step'+(S.undo.length===1?'':'s')+' can be undone.':'That was the last step saved.'));
+});
+
+/* ---------- start over (2026-12-09) ----------
+   Clears the board only: every tile back to the tray, every arrow removed. Name,
+   student number, period and the spine check stay. Sentences already written stay
+   parked and come back if the same arrow is drawn again. A snapshot is taken first,
+   so UNDO reverses it. Written to work even when the saved board is too damaged
+   to draw. */
+document.getElementById('startOver').addEventListener('click',function(){
+  this.blur();
+  var nT=0,nA=0;
+  try{nT=Object.keys(S.pos||{}).length;nA=(S.arrows||[]).length;}catch(e){}
+  if(!confirm('START OVER?\n\nThis clears your whole board: '+nT+' tile'+(nT===1?'':'s')+' go back to the tray and '+nA+' arrow'+(nA===1?' is':'s are')+' removed.\n\nYour name and student number stay. UNDO brings the board back.'))return;
+  snap();
+  S.pos={};S.arrows=[];srcId=null;selArrow=-1;
+  if(!S.expl||typeof S.expl!=='object')S.expl={};
+  if(!S.loops||typeof S.loops!=='object')S.loops={};
+  if(!S.trayWhy||typeof S.trayWhy!=='object')S.trayWhy={};
+  save();
+  try{setMode('move');}catch(e){}
+  layoutBoard();drawArrows();updateChips();markDone();
+  coach('Board cleared. Every piece is back in the tray. Press <b>UNDO</b> if you did not mean to.');
 });
 
 /* ---------- graph analysis ---------- */
@@ -1063,7 +1186,7 @@ function renderExpl(){
     d.innerHTML='<div class="lab">'+labelOf(a.f)+' &rarr; '+labelOf(a.t)+'</div>'+
       '<div class="frame">'+labelOf(a.f)+' caused '+labelOf(a.t)+' because&hellip;</div>';
     var ta=document.createElement('textarea');
-    ta.placeholder='…finish the sentence in your own words.';ta.value=S.expl[k]||'';
+    ta.placeholder='…finish the sentence in your own words.';ta.value=S.expl[k]||'';ta.setAttribute('data-pk',k);
     ta.addEventListener('input',function(){S.expl[k]=ta.value;save();
       d.classList.toggle('done',!!ta.value.trim());markDone();});
     d.appendChild(ta);w.appendChild(d);
@@ -1074,7 +1197,7 @@ function renderExpl(){
     var d=document.createElement('div');d.className='expl'+((S.expl[k]||'').trim()?' done':'');
     d.innerHTML='<div class="lab">'+labelOf(f.id)+'</div>'+
       '<div class="frame">Name the <b>scene</b> you are thinking of, and what it shows about the piece you connected it to.</div>';
-    var ta=document.createElement('textarea');ta.value=S.expl[k]||'';ta.placeholder='The scene where…';
+    var ta=document.createElement('textarea');ta.value=S.expl[k]||'';ta.placeholder='The scene where…';ta.setAttribute('data-pk',k);
     ta.addEventListener('input',function(){S.expl[k]=ta.value;save();
       d.classList.toggle('done',!!ta.value.trim());markDone();});
     d.appendChild(ta);w.appendChild(d);
@@ -1093,7 +1216,7 @@ function renderLoops(){
     var d=document.createElement('div');d.className='loopbox';
     d.innerHTML='<div class="lab">'+c.map(labelOf).join(' &rarr; ')+' &rarr; '+labelOf(c[0])+'</div>'+
       '<div class="frame" style="font-size:1.6vh;color:#9c90b8;font-style:italic;margin-bottom:.5vh;">Give this loop a name and say why it kept going.</div>';
-    var inp=document.createElement('input');inp.value=S.loops[k]||'';
+    var inp=document.createElement('input');inp.value=S.loops[k]||'';inp.setAttribute('data-pk','loop:'+k);
     inp.placeholder='e.g. the labor loop — industry needed workers, and the workers kept arriving…';
     inp.addEventListener('input',function(){S.loops[k]=inp.value;save();markDone();});
     d.appendChild(inp);w.appendChild(d);
@@ -1107,7 +1230,7 @@ function renderTrayWhy(){
   left.forEach(function(it){
     var d=document.createElement('div');d.className='trayleft';
     d.innerHTML='<div class="lab">'+it.label+'</div>';
-    var inp=document.createElement('input');inp.value=S.trayWhy[it.id]||'';
+    var inp=document.createElement('input');inp.value=S.trayWhy[it.id]||'';inp.setAttribute('data-pk','tray:'+it.id);
     inp.placeholder='Why does this not belong in the chain?';
     inp.addEventListener('input',function(){S.trayWhy[it.id]=inp.value;save();});
     d.appendChild(inp);w.appendChild(d);
@@ -1116,6 +1239,7 @@ function renderTrayWhy(){
 
 /* ================= STAGE 5 : criteria + file backup + finish ================= */
 function renderCrit(){
+  try{if(S.lastSubmit)showSubmit('ok','Last submitted at '+esc(S.lastSubmit)+'. If you changed anything since then, press FINISH again.');}catch(e){}
   var t=document.getElementById('crittable');t.innerHTML='';
   CRITERIA.forEach(function(c,i){
     var tr=document.createElement('tr'),td1=document.createElement('td'),td2=document.createElement('td');
@@ -1162,8 +1286,22 @@ document.getElementById('cloudLoad').addEventListener('click',function(){
 
 /* ---------------- tracker ---------------- */
 var TRACKER_URL=CFG.trackerUrl, GAME_NAME=CFG.gameName;
+function pasteInfo(keys){
+  var n=0,c=0,x=[];
+  (S.pasteLog||[]).forEach(function(e){if(keys.indexOf(e.k)>=0){n++;c+=e.n||0;if(e.x)x.push(e.x);}});
+  return{n:n,chars:c,text:x.join('  ||  ').slice(0,1500)};
+}
+function pasteWhere(k){
+  if(!k)return'(unknown box)';
+  if(k.indexOf('film:')===0)return'Film scene: '+labelOf(k.slice(5));
+  if(k.indexOf('loop:')===0)return'Loop name';
+  if(k.indexOf('tray:')===0)return'Left in tray: '+labelOf(k.slice(5));
+  var p=k.split('>');return p.length===2?labelOf(p[0])+' -> '+labelOf(p[1])+' (arrow since removed)':k;
+}
 function trackerPayload(){
   var st=status();
+  var arrowKeys={};S.arrows.forEach(function(a){arrowKeys[a.f+'>'+a.t]=1;arrowKeys[a.t+'>'+a.f]=1;});
+  var perArrow=S.arrows.map(function(a){return pasteInfo([a.f+'>'+a.t,a.t+'>'+a.f]);});
   var words=S.arrows.map(function(a){var t=(S.expl[a.f+'>'+a.t]||'').trim();return t?t.split(/\s+/).length:0;});
   return{game:GAME_NAME,studentNumber:S.sid||'',name:S.name||'',period:S.period||'',
     nodesPlaced:st.placed,arrows:st.arrows,spineOnBoard:st.spineOnBoard,spineInOrder:st.spineInOrder,
@@ -1180,7 +1318,14 @@ function trackerPayload(){
       return S.arrows.some(function(a){return a.f===id||a.t===id;});}).map(labelOf),
     critChecked:(S.crit||[]).filter(function(b){return b;}).length,critTotal:CRITERIA.length,
     timeSpent:S.t0?Math.round((Date.now()-S.t0)/1000):'',
-    pastes:S.pastes.expl||0,pasteChars:S.pastes.chars||0,ts:new Date().toISOString()};
+    pastes:S.pastes.expl||0,pasteChars:S.pastes.chars||0,
+    tabOuts:(S.tabs&&S.tabs.n)||0,tabOutSeconds:(S.tabs&&S.tabs.secs)||0,
+    pastesPerArrow:perArrow.map(function(p){return p.n;}),
+    pasteCharsPerArrow:perArrow.map(function(p){return p.chars;}),
+    pastedTextPerArrow:perArrow.map(function(p){return p.text;}),
+    pastedOther:(S.pasteLog||[]).filter(function(e){return !arrowKeys[e.k];}).slice(0,40).map(function(e){
+      return{where:pasteWhere(e.k),chars:e.n||0,text:e.x||''};}),
+    ts:new Date().toISOString()};
 }
 function sendTracker(){
   if(!TRACKER_URL||TRACKER_URL.indexOf('http')!==0)return;
@@ -1245,9 +1390,48 @@ document.getElementById('finishBtn').addEventListener('click',function(){
   musicStopped=true;fadeOutMusic();
   buildReport();
   document.title=CFG.pdfName+'-'+(S.sid||S.name.trim().replace(/\s+/g,'')||'Student');
-  sendTracker();
-  setTimeout(function(){window.print();},80);
+  /* 2026-12-10 (Mike): tell the student plainly whether the work was sent, BEFORE the
+     print box opens. */
+  var btn=this;btn.disabled=true;
+  showSubmit('wait','Sending your work to your teacher&hellip;');
+  submitTracker(function(ok){
+    btn.disabled=false;
+    var now=new Date(),when=now.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+    if(ok===true){
+      S.lastSubmit=when+' on '+now.toLocaleDateString();save();
+      showSubmit('ok','<b>Your assignment has been submitted.</b> Sent at '+when+' for student #'+esc(S.sid)+
+        '. Next, choose <b>Save as PDF</b> and turn that in on Google Classroom as your backup.');
+    }else if(ok===false){
+      showSubmit('bad','<b>NOT submitted.</b> This Chromebook could not reach the internet. Check the wifi, then press FINISH again. '+
+        'Save the PDF now so you do not lose your work.');
+    }else{
+      showSubmit('bad','<b>We could not confirm your work was sent.</b> Wait a minute, then press FINISH again. '+
+        'Save the PDF now as your backup.');
+    }
+    setTimeout(function(){window.print();},1100);
+  });
 });
+function showSubmit(kind,html){
+  var m=document.getElementById('submitMsg');if(!m)return;
+  m.style.display='block';
+  m.style.background=kind==='ok'?'#17804a':(kind==='bad'?'#b3261e':'#3a3350');
+  m.innerHTML=html;
+  try{m.scrollIntoView({block:'center'});}catch(e){}
+}
+/* Sends the same payload as before, but with fetch so the page learns whether the
+   request reached Google. true = reached, false = network failure, null = no answer
+   in 8 seconds or no tracker configured. It cannot see inside the Sheet. */
+function submitTracker(done){
+  var fin=false;function end(ok){if(fin)return;fin=true;done(ok);}
+  if(!TRACKER_URL||TRACKER_URL.indexOf('http')!==0){end(null);return;}
+  if(!window.fetch){sendTracker();end(null);return;}
+  try{
+    fetch(TRACKER_URL,{method:'POST',mode:'no-cors',keepalive:true,
+      headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify(trackerPayload())})
+      .then(function(){end(true);},function(){end(false);});
+  }catch(e){end(false);}
+  setTimeout(function(){end(null);},8000);
+}
 function buildReport(){
   var st=status(),h='';
   h+='<h1>GRID GAME — '+CFG.reportTitle+'</h1>';
@@ -1299,7 +1483,7 @@ function buildReport(){
 
 /* ---------------- boot ---------------- */
 idtag();refreshReturnBar();
-window.addEventListener('resize',function(){if(S.stage===2)drawArrows();});
+window.addEventListener('resize',function(){if(S.stage===2){layoutBoard();drawArrows();}});
 
 </script>
 </body>
