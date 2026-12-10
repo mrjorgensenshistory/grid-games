@@ -1402,6 +1402,11 @@ document.getElementById('finishBtn').addEventListener('click',function(){
       S.lastSubmit=when+' on '+now.toLocaleDateString();save();
       showSubmit('ok','<b>Your assignment has been submitted.</b> Sent at '+when+' for student #'+esc(S.sid)+
         '. Next, choose <b>Save as PDF</b> and turn that in on Google Classroom as your backup.');
+    }else if(ok==='busy'){
+      showSubmit('bad','<b>NOT saved yet.</b> The gradebook was busy with another student. Wait ten seconds, then press FINISH again.');
+    }else if(ok==='error'){
+      showSubmit('bad','<b>NOT saved.</b> Your work reached the gradebook but it could not be written down. '+
+        'Save the PDF now and tell your teacher.');
     }else if(ok===false){
       showSubmit('bad','<b>NOT submitted.</b> This Chromebook could not reach the internet. Check the wifi, then press FINISH again. '+
         'Save the PDF now so you do not lose your work.');
@@ -1419,19 +1424,36 @@ function showSubmit(kind,html){
   m.innerHTML=html;
   try{m.scrollIntoView({block:'center'});}catch(e){}
 }
-/* Sends the same payload as before, but with fetch so the page learns whether the
-   request reached Google. true = reached, false = network failure, null = no answer
-   in 8 seconds or no tracker configured. It cannot see inside the Sheet. */
+/* Sends the submission and reads the tracker's own answer. The tracker script
+   answers 'ok' only after it has written the student's row, so:
+     true    = the row was written
+     'busy'  = the script was locked by another submission, nothing written
+     'error' = the script failed, nothing written
+     false   = no internet
+     null    = no answer in 12 seconds, or no tracker configured
+   If the browser is not allowed to read the answer, it falls back to the older
+   send, where true only means "reached Google". */
 function submitTracker(done){
   var fin=false;function end(ok){if(fin)return;fin=true;done(ok);}
   if(!TRACKER_URL||TRACKER_URL.indexOf('http')!==0){end(null);return;}
   if(!window.fetch){sendTracker();end(null);return;}
-  try{
-    fetch(TRACKER_URL,{method:'POST',mode:'no-cors',keepalive:true,
-      headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify(trackerPayload())})
+  var body=JSON.stringify(trackerPayload()),head={'Content-Type':'text/plain;charset=UTF-8'};
+  function blind(){
+    fetch(TRACKER_URL,{method:'POST',mode:'no-cors',keepalive:true,headers:head,body:body})
       .then(function(){end(true);},function(){end(false);});
-  }catch(e){end(false);}
-  setTimeout(function(){end(null);},8000);
+  }
+  try{
+    fetch(TRACKER_URL,{method:'POST',headers:head,body:body,redirect:'follow'})
+      .then(function(r){return r.text();})
+      .then(function(t){
+        t=String(t||'').replace(/\s+/g,'').toLowerCase();
+        if(t==='ok')end(true);
+        else if(t==='busy')end('busy');
+        else if(t==='error'||t==='nogame')end('error');
+        else end(true);
+      },function(){blind();});
+  }catch(e){blind();}
+  setTimeout(function(){end(null);},12000);
 }
 function buildReport(){
   var st=status(),h='';
