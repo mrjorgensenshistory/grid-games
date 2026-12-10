@@ -835,6 +835,34 @@ document.addEventListener('webkitfullscreenchange',lockChange);
   };
 })();
 
+/* No right-click menu once the game is under way (2026-12-10, Mike). Chrome's right-click
+   menu is where "Search with Google Lens" and "Search Google for..." live, and it still
+   opens in full screen. Nothing in the game needs it. The red spell-check underline
+   still shows in the writing boxes; only the pop-up menu is gone. */
+document.addEventListener('contextmenu',function(e){
+  try{if(S.sid&&S.stage>=1&&!lockReleased){e.preventDefault();e.stopPropagation();}}catch(err){}
+},true);
+
+/* Teacher check (2026-12-10). Open the game with ?check=1 on the end of the address and
+   a small readout shows what the game has counted so far, live, so a shortcut or a
+   tool like Google Lens can be tried and the result seen without finishing a board.
+   Students on the normal link never see it. */
+(function(){
+  if(!/[?&]check=1\b/.test(location.search))return;
+  var b=document.createElement('div');
+  b.style.cssText='position:fixed;right:8px;bottom:8px;z-index:9999;background:#F2C14E;color:#1a1200;font:700 14px/1.35 Arial,sans-serif;'+
+    'padding:8px 12px;border-radius:10px;pointer-events:none;max-width:60vw;';
+  document.body.appendChild(b);
+  setInterval(function(){
+    try{
+      var t=S.tabs||{},away=awayAt?Math.round((Date.now()-awayAt)/1000):0;
+      b.innerHTML='TEACHER CHECK &nbsp; left: <b>'+(t.n||0)+'</b> &nbsp; seconds away: <b>'+(t.secs||0)+'</b> &nbsp; full-screen exits: <b>'+(t.x||0)+
+        '</b> &nbsp; pastes: <b>'+((S.pastes&&S.pastes.expl)||0)+'</b> &nbsp; lock: <b>'+lockMode()+'</b>'+
+        (away?' &nbsp; <span style="color:#b3261e">AWAY NOW '+away+'s</span>':'');
+    }catch(e){}
+  },500);
+})();
+
 /* In-game yes/no box. The browser's own confirm() pop-up throws a page out of full
    screen, which would count against a student who did nothing wrong. */
 function askBox(html,yes,cb){
@@ -1041,6 +1069,7 @@ function trayGrab(e,id){
     if(ghost)ghost.remove();
     var r=board.getBoundingClientRect();
     if(ev.clientX>r.left&&ev.clientX<r.right&&ev.clientY>r.top&&ev.clientY<r.bottom){
+      snap('placed '+labelOf(id));
       S.pos[id]={x:Math.round(Math.max(2,Math.min(r.width-NW-2,ev.clientX-r.left-NW/2))),
                  y:Math.round(Math.max(2,Math.min(r.height-NH-2,ev.clientY-r.top-NH/2)))};
       save();layoutBoard();drawArrows();updateChips();markDone();
@@ -1055,7 +1084,7 @@ function returnToTray(id,sure){
       (n>1?'those arrows':'that arrow')+'?','SEND TO TRAY',function(){returnToTray(id,true);});
     return;
   }
-  snap();
+  snap('sent '+labelOf(id)+' to the tray');
   S.arrows=S.arrows.filter(function(a){return a.f!==id&&a.t!==id;});
   delete S.pos[id];delete S.trayWhy[id];save();
   layoutBoard();drawArrows();updateChips();markDone();
@@ -1076,7 +1105,11 @@ function attachNode(d){
     function up(){
       document.removeEventListener('pointermove',mv);document.removeEventListener('pointerup',up);
       d.classList.remove('dragging');
-      if(moved){S.pos[id]={x:parseInt(d.style.left,10),y:parseInt(d.style.top,10)};save();drawArrows();}
+      if(moved){
+        var nx=parseInt(d.style.left,10),ny=parseInt(d.style.top,10),was=S.pos[id]||{};
+        if(nx!==was.x||ny!==was.y)snap('moved '+labelOf(id));
+        S.pos[id]={x:nx,y:ny};save();drawArrows();
+      }
     }
     document.addEventListener('pointermove',mv);document.addEventListener('pointerup',up);
   });
@@ -1097,10 +1130,10 @@ function pickArrow(id){
     /* drawing an arrow the other way round flips the existing one; carry its
        sentence across instead of silently orphaning it */
     var was=S.arrows[dup];
-    if(was.f!==f){snap();var ok=arrowKey(was),nk2=f+'>'+t;
+    if(was.f!==f){snap('flipped an arrow');var ok=arrowKey(was),nk2=f+'>'+t;
       if(S.expl[ok]&&!S.expl[nk2]){S.expl[nk2]=S.expl[ok];delete S.expl[ok];}}
     S.arrows[dup]={f:f,t:t};coach('Arrow updated: <b>'+labelOf(f)+'</b> &rarr; <b>'+labelOf(t)+'</b>');}
-  else{S.arrows.push({f:f,t:t});
+  else{snap('arrow from '+labelOf(f)+' to '+labelOf(t));S.arrows.push({f:f,t:t});
     coach('<b>'+labelOf(f)+'</b> caused <b>'+labelOf(t)+'</b>. Explain it on the Explain screen.');}
   srcId=null;clearSrc();save();drawArrows();updateChips();markDone();
 }
@@ -1147,13 +1180,13 @@ document.addEventListener('keydown',function(e){
   var tag=(e.target&&e.target.tagName)||'';
   if(tag==='TEXTAREA'||tag==='INPUT'||tag==='SELECT')return;
   if(e.key==='f'||e.key==='F'){
-    snap();var old=arrowKey(a),t=a.f;a.f=a.t;a.t=t;var nk=arrowKey(a);
+    snap('flipped an arrow');var old=arrowKey(a),t=a.f;a.f=a.t;a.t=t;var nk=arrowKey(a);
     if(S.expl[old]){S.expl[nk]=S.expl[old];delete S.expl[old];}
     save();drawArrows();updateChips();
     coach('Flipped: <b>'+labelOf(a.f)+'</b> &rarr; <b>'+labelOf(a.t)+'</b>');
   }
   if(e.key==='Delete'||e.key==='Backspace'){
-    snap();delete S.expl[arrowKey(a)];S.arrows.splice(selArrow,1);selArrow=-1;
+    snap('deleted an arrow');delete S.expl[arrowKey(a)];S.arrows.splice(selArrow,1);selArrow=-1;
     save();drawArrows();updateChips();markDone();coach('');
   }
 });
@@ -1185,7 +1218,7 @@ document.getElementById('autoSpine').addEventListener('click',function(){
   }
   SPINE_ORDER.forEach(function(id){if(S.pos[id])already.push(labelOf(id));});
   var need=SPINE_ORDER.filter(function(id){return !S.pos[id];});
-  if(need.length)snap();
+  if(need.length)snap('laid out the spine');
   var topN=Math.ceil(need.length/2),botN=need.length-topN;
   var gxT=(r.width-NW-20)/Math.max(1,topN-1),gxB=(r.width-NW-20)/Math.max(1,botN-1);
   need.forEach(function(id,i){
@@ -1218,11 +1251,15 @@ document.getElementById('autoSpine').addEventListener('click',function(){
    A snapshot of the board is taken before anything that removes or rewrites work:
    tile sent to tray, arrow deleted or flipped, spine laid out. Last 20 are kept
    inside the save itself, so UNDO still works after a reload. */
-function snap(){
+/* 2026-12-10 fix: a snapshot used to be taken only before something was REMOVED.
+   Placing a tile, moving one or drawing an arrow took none, so UNDO jumped back to
+   the last removal, which could be many steps ago, and wiped everything done since.
+   Now every change to the board takes a snapshot, so UNDO steps back exactly one. */
+function snap(what){
   try{
     if(!S.undo)S.undo=[];
-    S.undo.push(JSON.stringify({pos:S.pos,arrows:S.arrows,expl:S.expl,loops:S.loops,trayWhy:S.trayWhy}));
-    while(S.undo.length>20)S.undo.shift();
+    S.undo.push(JSON.stringify({pos:S.pos,arrows:S.arrows,expl:S.expl,loops:S.loops,trayWhy:S.trayWhy,w:what||''}));
+    while(S.undo.length>40)S.undo.shift();
   }catch(e){}
 }
 document.getElementById('undoBtn').addEventListener('click',function(){
@@ -1230,11 +1267,20 @@ document.getElementById('undoBtn').addEventListener('click',function(){
   if(!S.undo||!S.undo.length){coach('Nothing to undo.');return;}
   try{
     var o=JSON.parse(S.undo.pop());
-    S.pos=o.pos||{};S.arrows=o.arrows||[];S.expl=o.expl||{};S.loops=o.loops||{};S.trayWhy=o.trayWhy||{};
+    /* UNDO puts the BOARD back one step: tiles and arrows. It never erases writing.
+       Anything typed since stays; a sentence that was lost with a deleted arrow
+       comes back with it. */
+    S.pos=o.pos||{};S.arrows=o.arrows||[];
+    ['expl','loops','trayWhy'].forEach(function(k){
+      var old=o[k]||{};
+      if(!S[k]||typeof S[k]!=='object')S[k]={};
+      for(var q in old){if(!String(S[k][q]||'').trim())S[k][q]=old[q];}
+    });
+    var undid=o.w||'';
   }catch(e){coach('Could not undo that step.');return;}
   pruneGone();srcId=null;selArrow=-1;save();
   layoutBoard();drawArrows();updateChips();markDone();
-  coach('Undone. '+(S.undo.length?S.undo.length+' more step'+(S.undo.length===1?'':'s')+' can be undone.':'That was the last step saved.'));
+  coach('Undone'+(undid?': <b>'+undid+'</b>':'')+'. '+(S.undo.length?S.undo.length+' more step'+(S.undo.length===1?'':'s')+' can be undone.':'That was the last step saved.'));
 });
 
 /* ---------- start over (2026-12-09) ----------
@@ -1249,7 +1295,7 @@ document.getElementById('startOver').addEventListener('click',function(){
   try{nT=Object.keys(S.pos||{}).length;nA=(S.arrows||[]).length;}catch(e){}
   askBox('<b>START OVER?</b><br>This clears your whole board: '+nT+' tile'+(nT===1?'':'s')+' go back to the tray and '+nA+
     ' arrow'+(nA===1?' is':'s are')+' removed.<br>Your name and student number stay. UNDO brings the board back.','START OVER',function(){
-  snap();
+  snap('START OVER');
   S.pos={};S.arrows=[];srcId=null;selArrow=-1;
   if(!S.expl||typeof S.expl!=='object')S.expl={};
   if(!S.loops||typeof S.loops!=='object')S.loops={};

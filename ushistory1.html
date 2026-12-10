@@ -546,7 +546,7 @@ var CRITERIA=[
 var BASEKEY='gridgame-'+CFG.slug+'-v1';
 var S={sid:'',name:'',period:'',pos:{},arrows:[],expl:{},loops:{},trayWhy:{},undo:[],
        crit:[false,false,false,false,false,false,false],spineChecked:false,
-       t0:0,pastes:{expl:0,chars:0},pasteLog:[],tabs:{n:0,secs:0},lastSubmit:'',stage:0};
+       t0:0,pastes:{expl:0,chars:0},pasteLog:[],tabs:{n:0,secs:0,x:0},awayLog:[],lastSubmit:'',stage:0};
 function slotKey(){return BASEKEY+(S.sid?'::'+String(S.sid).replace(/\D/g,''):'');}
 function save(){try{localStorage.setItem(slotKey(),JSON.stringify(S));}catch(e){}}
 function pruneGone(){
@@ -691,23 +691,195 @@ document.addEventListener('paste',function(e){
    2026-12-10 (Mike). Counts each time the student leaves this tab or window for 2 seconds
    or more, and the total seconds away. A page cannot see WHERE they went. Printing the
    report is not counted. */
-var awayAt=0,printingNow=false;
+var awayAt=0,printingNow=false,awayKey='',lastBox='',lastBoxAt=0,graceUntil=0;
+/* which writing box the student was in when they left, so the tracker can put
+   "left 3 times, 40 seconds" beside that one sentence */
+document.addEventListener('focusin',function(e){
+  var k=e.target&&e.target.getAttribute&&e.target.getAttribute('data-pk');
+  if(k){lastBox=k;lastBoxAt=Date.now();}
+},true);
+function boxKeyNow(){
+  try{
+    var a=document.activeElement,k=a&&a.getAttribute&&a.getAttribute('data-pk');
+    if(k)return k;
+    if((S.stage===3||S.stage===4)&&lastBox&&Date.now()-lastBoxAt<120000)return lastBox;
+  }catch(e){}
+  return'';
+}
 function tabCheck(){
   try{
     if(printingNow)return;
-    if(!S.tabs||typeof S.tabs!=='object')S.tabs={n:0,secs:0};
-    var away=document.hidden||!document.hasFocus();
-    if(away){if(!awayAt)awayAt=Date.now();}
+    if(!S.tabs||typeof S.tabs!=='object')S.tabs={n:0,secs:0,x:0};
+    /* the game's own file picker takes the window's focus; that is not leaving */
+    if(Date.now()<graceUntil){awayAt=0;return;}
+    var outOfLock=(typeof lockWanted==='function')&&lockWanted()&&lockEverOn&&!fsEl();
+    var away=document.hidden||!document.hasFocus()||outOfLock;
+    if(away){if(!awayAt){awayAt=Date.now();awayKey=boxKeyNow();}}
     else if(awayAt){
       var d=Math.round((Date.now()-awayAt)/1000);awayAt=0;
-      if(d>=2&&S.sid){S.tabs.n=(S.tabs.n||0)+1;S.tabs.secs=(S.tabs.secs||0)+d;save();}
+      if(d>=2&&S.sid){
+        S.tabs.n=(S.tabs.n||0)+1;S.tabs.secs=(S.tabs.secs||0)+d;
+        if(!Array.isArray(S.awayLog))S.awayLog=[];
+        if(S.awayLog.length<400)S.awayLog.push({k:awayKey||'',s:d});
+        save();
+      }
     }
   }catch(e){}
 }
 document.addEventListener('visibilitychange',tabCheck);
 window.addEventListener('blur',tabCheck);window.addEventListener('focus',tabCheck);
 window.addEventListener('beforeprint',function(){printingNow=true;awayAt=0;});
-window.addEventListener('afterprint',function(){setTimeout(function(){printingNow=false;awayAt=0;},1500);});
+window.addEventListener('afterprint',function(){setTimeout(function(){printingNow=false;awayAt=0;try{lockGate();}catch(e){}},1500);});
+
+/* ---------------- dragged-in text (2026-12-10) ----------------
+   Text can be dragged from another window straight into a box, which is not a paste
+   and was not being recorded. Log it exactly like a paste, marked as dragged. */
+document.addEventListener('drop',function(e){
+  try{
+    var t=e.target;if(!t||!t.closest)return;
+    if(t.tagName!=='TEXTAREA'&&t.tagName!=='INPUT')return;
+    if(!t.closest('.expl')&&!t.closest('.loopbox')&&!t.closest('.trayleft'))return;
+    var txt=(e.dataTransfer&&e.dataTransfer.getData('text'))||'';if(!txt)return;
+    S.pastes.expl=(S.pastes.expl||0)+1;S.pastes.chars=(S.pastes.chars||0)+txt.length;
+    if(!Array.isArray(S.pasteLog))S.pasteLog=[];
+    if(S.pasteLog.length<300)S.pasteLog.push({k:t.getAttribute('data-pk')||'',n:txt.length,x:txt.slice(0,500),d:1,
+      m:S.t0?Math.round((Date.now()-S.t0)/1000):0});
+    save();
+  }catch(err){}
+},true);
+
+/* ================= FULL-SCREEN LOCK (2026-12-10, Mike) =================
+   From the moment a student leaves the Briefing screen until the work is confirmed
+   submitted, the game runs in full screen with the keyboard shortcuts captured
+   (Ctrl+T, Ctrl+N, Alt+Tab and the like go to the page, not the browser).
+   A web page cannot truly lock a Chromebook: holding Esc for two seconds, a trackpad
+   swipe or the Overview key still get out. When that happens the whole game is
+   covered until they click back in, and the exit is counted with the tab-outs.
+   SAFETY VALVE: if this Chromebook refuses full screen twice, the lock turns itself
+   off for the session and the game plays as before. Nobody can get stuck behind it. */
+var lockOff=false,lockReleased=false,lockEverOn=false,lockTries=0,exitCounted=false;
+function fsEl(){return document.fullscreenElement||document.webkitFullscreenElement||null;}
+function lockCan(){
+  var d=document.documentElement;
+  return !lockOff&&!!(d.requestFullscreen||d.webkitRequestFullscreen)&&document.fullscreenEnabled!==false;
+}
+function lockWanted(){return lockCan()&&!!S.sid&&S.stage>=1&&!lockReleased&&!printingNow;}
+function lockMode(){return lockOff?'unavailable':(lockEverOn?'on':'not started');}
+function lockGate(){
+  var g=document.getElementById('lockgate');
+  if(!lockWanted()||fsEl()){if(g)g.style.display='none';return;}
+  if(!g){
+    g=document.createElement('div');g.id='lockgate';
+    g.style.cssText='position:fixed;left:0;top:0;right:0;bottom:0;z-index:9500;background:#0a0810;display:flex;'+
+      'flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;color:#F5EFE0;';
+    document.body.appendChild(g);
+  }
+  var left=lockEverOn&&exitCounted;
+  g.innerHTML=(left
+    ?'<div style="font-size:40px;font-weight:900;color:#ED1B76;letter-spacing:2px;">YOU LEFT THE GAME</div>'+
+     '<div style="font-size:22px;margin-top:14px;max-width:640px;line-height:1.4;">This was recorded. Your work is saved and waiting. '+
+     'You cannot keep working until you come back in.</div>'
+    :'<div style="font-size:36px;font-weight:900;color:#0AC5A8;letter-spacing:2px;">THIS GAME RUNS IN FULL SCREEN</div>'+
+     '<div style="font-size:21px;margin-top:14px;max-width:680px;line-height:1.4;">It stays in full screen until your work is submitted. '+
+     'Leaving full screen or switching tabs is recorded.</div>')+
+    '<button id="lockGo" class="btn teal" style="margin-top:28px;font-size:22px;padding:16px 34px;">'+
+    (left?'RETURN TO THE GAME':'ENTER THE GAME')+'</button>';
+  g.style.display='flex';
+  document.getElementById('lockGo').onclick=lockEnter;
+}
+var lockAttemptOk=false;
+function lockEnter(){
+  var d=document.documentElement,p;
+  lockAttemptOk=false;
+  try{p=(d.requestFullscreen||d.webkitRequestFullscreen).call(d);}catch(e){lockFail();return;}
+  if(p&&p.then)p.then(lockOn,lockFail);
+  /* only a request that never got into full screen counts as a refusal. A student
+     who gets in and jumps straight back out has left, not been refused. */
+  setTimeout(function(){if(fsEl())lockOn();else if(!lockAttemptOk)lockFail();},1500);
+}
+function lockOn(){
+  if(!fsEl())return;
+  lockAttemptOk=true;
+  lockEverOn=true;lockTries=0;exitCounted=false;
+  try{if(navigator.keyboard&&navigator.keyboard.lock)navigator.keyboard.lock()['catch'](function(){});}catch(e){}
+  lockGate();tabCheck();
+}
+var lockFailAt=0;
+function lockFail(){
+  if(fsEl())return;
+  if(Date.now()-lockFailAt<1400)return;   /* the promise and the timer both report one failure */
+  lockFailAt=Date.now();lockTries++;
+  if(lockTries>=2){lockOff=true;awayAt=0;}
+  lockGate();
+}
+function lockChange(){
+  if(!fsEl()){
+    try{if(navigator.keyboard&&navigator.keyboard.unlock)navigator.keyboard.unlock();}catch(e){}
+    if(lockWanted()&&lockEverOn&&Date.now()>graceUntil){
+      exitCounted=true;
+      if(!S.tabs||typeof S.tabs!=='object')S.tabs={n:0,secs:0,x:0};
+      S.tabs.x=(S.tabs.x||0)+1;save();
+    }else exitCounted=false;
+  }
+  lockGate();tabCheck();
+  if(S.stage===2){try{layoutBoard();drawArrows();}catch(e){}}
+}
+document.addEventListener('fullscreenchange',lockChange);
+document.addEventListener('webkitfullscreenchange',lockChange);
+(function(){
+  var _go=go;
+  go=function(n){
+    _go(n);
+    try{if(n>=1&&n<=4)lockReleased=false;lockGate();}catch(e){}
+  };
+})();
+
+/* No right-click menu once the game is under way (2026-12-10, Mike). Chrome's right-click
+   menu is where "Search with Google Lens" and "Search Google for..." live, and it still
+   opens in full screen. Nothing in the game needs it. The red spell-check underline
+   still shows in the writing boxes; only the pop-up menu is gone. */
+document.addEventListener('contextmenu',function(e){
+  try{if(S.sid&&S.stage>=1&&!lockReleased){e.preventDefault();e.stopPropagation();}}catch(err){}
+},true);
+
+/* Teacher check (2026-12-10). Open the game with ?check=1 on the end of the address and
+   a small readout shows what the game has counted so far, live, so a shortcut or a
+   tool like Google Lens can be tried and the result seen without finishing a board.
+   Students on the normal link never see it. */
+(function(){
+  if(!/[?&]check=1\b/.test(location.search))return;
+  var b=document.createElement('div');
+  b.style.cssText='position:fixed;right:8px;bottom:8px;z-index:9999;background:#F2C14E;color:#1a1200;font:700 14px/1.35 Arial,sans-serif;'+
+    'padding:8px 12px;border-radius:10px;pointer-events:none;max-width:60vw;';
+  document.body.appendChild(b);
+  setInterval(function(){
+    try{
+      var t=S.tabs||{},away=awayAt?Math.round((Date.now()-awayAt)/1000):0;
+      b.innerHTML='TEACHER CHECK &nbsp; left: <b>'+(t.n||0)+'</b> &nbsp; seconds away: <b>'+(t.secs||0)+'</b> &nbsp; full-screen exits: <b>'+(t.x||0)+
+        '</b> &nbsp; pastes: <b>'+((S.pastes&&S.pastes.expl)||0)+'</b> &nbsp; lock: <b>'+lockMode()+'</b>'+
+        (away?' &nbsp; <span style="color:#b3261e">AWAY NOW '+away+'s</span>':'');
+    }catch(e){}
+  },500);
+})();
+
+/* In-game yes/no box. The browser's own confirm() pop-up throws a page out of full
+   screen, which would count against a student who did nothing wrong. */
+function askBox(html,yes,cb){
+  var o=document.getElementById('askbox');
+  if(!o){
+    o=document.createElement('div');o.id='askbox';
+    o.style.cssText='position:fixed;left:0;top:0;right:0;bottom:0;z-index:9000;background:rgba(5,3,10,.88);display:flex;'+
+      'align-items:center;justify-content:center;padding:20px;';
+    document.body.appendChild(o);
+  }
+  o.innerHTML='<div style="max-width:580px;background:#1b1530;border:2px solid #ED1B76;border-radius:16px;padding:26px 28px;'+
+    'color:#F5EFE0;font-size:18px;line-height:1.5;text-align:center;">'+html+
+    '<div style="margin-top:20px;display:flex;gap:14px;justify-content:center;">'+
+    '<button class="btn" id="askNo">CANCEL</button><button class="btn teal" id="askYes">'+yes+'</button></div></div>';
+  o.style.display='flex';
+  document.getElementById('askNo').onclick=function(){o.style.display='none';};
+  document.getElementById('askYes').onclick=function(){o.style.display='none';cb();};
+}
 
 /* ================= STAGE 1 : spine ordering ================= */
 var spineDraft=null;
@@ -896,6 +1068,7 @@ function trayGrab(e,id){
     if(ghost)ghost.remove();
     var r=board.getBoundingClientRect();
     if(ev.clientX>r.left&&ev.clientX<r.right&&ev.clientY>r.top&&ev.clientY<r.bottom){
+      snap('placed '+labelOf(id));
       S.pos[id]={x:Math.round(Math.max(2,Math.min(r.width-NW-2,ev.clientX-r.left-NW/2))),
                  y:Math.round(Math.max(2,Math.min(r.height-NH-2,ev.clientY-r.top-NH/2)))};
       save();layoutBoard();drawArrows();updateChips();markDone();
@@ -903,10 +1076,14 @@ function trayGrab(e,id){
   }
   document.addEventListener('pointermove',mv);document.addEventListener('pointerup',up);
 }
-function returnToTray(id){
+function returnToTray(id,sure){
   var n=S.arrows.filter(function(a){return a.f===id||a.t===id;}).length;
-  if(n&&!confirm(labelOf(id)+' has '+n+' arrow'+(n>1?'s':'')+' attached.\n\nSend it back to the tray and remove '+(n>1?'those arrows':'that arrow')+'?'))return;
-  snap();
+  if(n&&!sure){
+    askBox('<b>'+labelOf(id)+'</b> has '+n+' arrow'+(n>1?'s':'')+' attached.<br>Send it back to the tray and remove '+
+      (n>1?'those arrows':'that arrow')+'?','SEND TO TRAY',function(){returnToTray(id,true);});
+    return;
+  }
+  snap('sent '+labelOf(id)+' to the tray');
   S.arrows=S.arrows.filter(function(a){return a.f!==id&&a.t!==id;});
   delete S.pos[id];delete S.trayWhy[id];save();
   layoutBoard();drawArrows();updateChips();markDone();
@@ -927,7 +1104,11 @@ function attachNode(d){
     function up(){
       document.removeEventListener('pointermove',mv);document.removeEventListener('pointerup',up);
       d.classList.remove('dragging');
-      if(moved){S.pos[id]={x:parseInt(d.style.left,10),y:parseInt(d.style.top,10)};save();drawArrows();}
+      if(moved){
+        var nx=parseInt(d.style.left,10),ny=parseInt(d.style.top,10),was=S.pos[id]||{};
+        if(nx!==was.x||ny!==was.y)snap('moved '+labelOf(id));
+        S.pos[id]={x:nx,y:ny};save();drawArrows();
+      }
     }
     document.addEventListener('pointermove',mv);document.addEventListener('pointerup',up);
   });
@@ -948,10 +1129,10 @@ function pickArrow(id){
     /* drawing an arrow the other way round flips the existing one; carry its
        sentence across instead of silently orphaning it */
     var was=S.arrows[dup];
-    if(was.f!==f){snap();var ok=arrowKey(was),nk2=f+'>'+t;
+    if(was.f!==f){snap('flipped an arrow');var ok=arrowKey(was),nk2=f+'>'+t;
       if(S.expl[ok]&&!S.expl[nk2]){S.expl[nk2]=S.expl[ok];delete S.expl[ok];}}
     S.arrows[dup]={f:f,t:t};coach('Arrow updated: <b>'+labelOf(f)+'</b> &rarr; <b>'+labelOf(t)+'</b>');}
-  else{S.arrows.push({f:f,t:t});
+  else{snap('arrow from '+labelOf(f)+' to '+labelOf(t));S.arrows.push({f:f,t:t});
     coach('<b>'+labelOf(f)+'</b> caused <b>'+labelOf(t)+'</b>. Explain it on the Explain screen.');}
   srcId=null;clearSrc();save();drawArrows();updateChips();markDone();
 }
@@ -998,13 +1179,13 @@ document.addEventListener('keydown',function(e){
   var tag=(e.target&&e.target.tagName)||'';
   if(tag==='TEXTAREA'||tag==='INPUT'||tag==='SELECT')return;
   if(e.key==='f'||e.key==='F'){
-    snap();var old=arrowKey(a),t=a.f;a.f=a.t;a.t=t;var nk=arrowKey(a);
+    snap('flipped an arrow');var old=arrowKey(a),t=a.f;a.f=a.t;a.t=t;var nk=arrowKey(a);
     if(S.expl[old]){S.expl[nk]=S.expl[old];delete S.expl[old];}
     save();drawArrows();updateChips();
     coach('Flipped: <b>'+labelOf(a.f)+'</b> &rarr; <b>'+labelOf(a.t)+'</b>');
   }
   if(e.key==='Delete'||e.key==='Backspace'){
-    snap();delete S.expl[arrowKey(a)];S.arrows.splice(selArrow,1);selArrow=-1;
+    snap('deleted an arrow');delete S.expl[arrowKey(a)];S.arrows.splice(selArrow,1);selArrow=-1;
     save();drawArrows();updateChips();markDone();coach('');
   }
 });
@@ -1036,7 +1217,7 @@ document.getElementById('autoSpine').addEventListener('click',function(){
   }
   SPINE_ORDER.forEach(function(id){if(S.pos[id])already.push(labelOf(id));});
   var need=SPINE_ORDER.filter(function(id){return !S.pos[id];});
-  if(need.length)snap();
+  if(need.length)snap('laid out the spine');
   var topN=Math.ceil(need.length/2),botN=need.length-topN;
   var gxT=(r.width-NW-20)/Math.max(1,topN-1),gxB=(r.width-NW-20)/Math.max(1,botN-1);
   need.forEach(function(id,i){
@@ -1069,11 +1250,15 @@ document.getElementById('autoSpine').addEventListener('click',function(){
    A snapshot of the board is taken before anything that removes or rewrites work:
    tile sent to tray, arrow deleted or flipped, spine laid out. Last 20 are kept
    inside the save itself, so UNDO still works after a reload. */
-function snap(){
+/* 2026-12-10 fix: a snapshot used to be taken only before something was REMOVED.
+   Placing a tile, moving one or drawing an arrow took none, so UNDO jumped back to
+   the last removal, which could be many steps ago, and wiped everything done since.
+   Now every change to the board takes a snapshot, so UNDO steps back exactly one. */
+function snap(what){
   try{
     if(!S.undo)S.undo=[];
-    S.undo.push(JSON.stringify({pos:S.pos,arrows:S.arrows,expl:S.expl,loops:S.loops,trayWhy:S.trayWhy}));
-    while(S.undo.length>20)S.undo.shift();
+    S.undo.push(JSON.stringify({pos:S.pos,arrows:S.arrows,expl:S.expl,loops:S.loops,trayWhy:S.trayWhy,w:what||''}));
+    while(S.undo.length>40)S.undo.shift();
   }catch(e){}
 }
 document.getElementById('undoBtn').addEventListener('click',function(){
@@ -1081,11 +1266,20 @@ document.getElementById('undoBtn').addEventListener('click',function(){
   if(!S.undo||!S.undo.length){coach('Nothing to undo.');return;}
   try{
     var o=JSON.parse(S.undo.pop());
-    S.pos=o.pos||{};S.arrows=o.arrows||[];S.expl=o.expl||{};S.loops=o.loops||{};S.trayWhy=o.trayWhy||{};
+    /* UNDO puts the BOARD back one step: tiles and arrows. It never erases writing.
+       Anything typed since stays; a sentence that was lost with a deleted arrow
+       comes back with it. */
+    S.pos=o.pos||{};S.arrows=o.arrows||[];
+    ['expl','loops','trayWhy'].forEach(function(k){
+      var old=o[k]||{};
+      if(!S[k]||typeof S[k]!=='object')S[k]={};
+      for(var q in old){if(!String(S[k][q]||'').trim())S[k][q]=old[q];}
+    });
+    var undid=o.w||'';
   }catch(e){coach('Could not undo that step.');return;}
   pruneGone();srcId=null;selArrow=-1;save();
   layoutBoard();drawArrows();updateChips();markDone();
-  coach('Undone. '+(S.undo.length?S.undo.length+' more step'+(S.undo.length===1?'':'s')+' can be undone.':'That was the last step saved.'));
+  coach('Undone'+(undid?': <b>'+undid+'</b>':'')+'. '+(S.undo.length?S.undo.length+' more step'+(S.undo.length===1?'':'s')+' can be undone.':'That was the last step saved.'));
 });
 
 /* ---------- start over (2026-12-09) ----------
@@ -1098,8 +1292,9 @@ document.getElementById('startOver').addEventListener('click',function(){
   this.blur();
   var nT=0,nA=0;
   try{nT=Object.keys(S.pos||{}).length;nA=(S.arrows||[]).length;}catch(e){}
-  if(!confirm('START OVER?\n\nThis clears your whole board: '+nT+' tile'+(nT===1?'':'s')+' go back to the tray and '+nA+' arrow'+(nA===1?' is':'s are')+' removed.\n\nYour name and student number stay. UNDO brings the board back.'))return;
-  snap();
+  askBox('<b>START OVER?</b><br>This clears your whole board: '+nT+' tile'+(nT===1?'':'s')+' go back to the tray and '+nA+
+    ' arrow'+(nA===1?' is':'s are')+' removed.<br>Your name and student number stay. UNDO brings the board back.','START OVER',function(){
+  snap('START OVER');
   S.pos={};S.arrows=[];srcId=null;selArrow=-1;
   if(!S.expl||typeof S.expl!=='object')S.expl={};
   if(!S.loops||typeof S.loops!=='object')S.loops={};
@@ -1108,6 +1303,7 @@ document.getElementById('startOver').addEventListener('click',function(){
   try{setMode('move');}catch(e){}
   layoutBoard();drawArrows();updateChips();markDone();
   coach('Board cleared. Every piece is back in the tray. Press <b>UNDO</b> if you did not mean to.');
+  });
 });
 
 /* ---------- graph analysis ---------- */
@@ -1256,8 +1452,9 @@ document.getElementById('saveFile').addEventListener('click',function(){
   document.body.appendChild(a);a.click();a.remove();
   var m=document.getElementById('saveMsg');m.className='cloudmsg ok';m.textContent='Saved. Keep that file.';
 });
-document.getElementById('loadFile').addEventListener('click',function(){document.getElementById('fileIn').click();});
+document.getElementById('loadFile').addEventListener('click',function(){graceUntil=Date.now()+90000;document.getElementById('fileIn').click();});
 document.getElementById('fileIn').addEventListener('change',function(e){
+  graceUntil=Date.now()+4000;
   var f=e.target.files[0];if(!f)return;var fr=new FileReader();
   fr.onload=function(){
     var m=document.getElementById('saveMsg');
@@ -1288,8 +1485,13 @@ document.getElementById('cloudLoad').addEventListener('click',function(){
 var TRACKER_URL=CFG.trackerUrl, GAME_NAME=CFG.gameName;
 function pasteInfo(keys){
   var n=0,c=0,x=[];
-  (S.pasteLog||[]).forEach(function(e){if(keys.indexOf(e.k)>=0){n++;c+=e.n||0;if(e.x)x.push(e.x);}});
+  (S.pasteLog||[]).forEach(function(e){if(keys.indexOf(e.k)>=0){n++;c+=e.n||0;if(e.x)x.push((e.d?'[dragged in] ':'')+e.x);}});
   return{n:n,chars:c,text:x.join('  ||  ').slice(0,1500)};
+}
+function awayInfo(keys){
+  var n=0,s=0;
+  (S.awayLog||[]).forEach(function(e){if(keys.indexOf(e.k)>=0){n++;s+=e.s||0;}});
+  return{n:n,secs:s};
 }
 function pasteWhere(k){
   if(!k)return'(unknown box)';
@@ -1320,11 +1522,14 @@ function trackerPayload(){
     timeSpent:S.t0?Math.round((Date.now()-S.t0)/1000):'',
     pastes:S.pastes.expl||0,pasteChars:S.pastes.chars||0,
     tabOuts:(S.tabs&&S.tabs.n)||0,tabOutSeconds:(S.tabs&&S.tabs.secs)||0,
+    lockMode:lockMode(),lockExits:(S.tabs&&S.tabs.x)||0,
+    leftPerArrow:S.arrows.map(function(a){return awayInfo([a.f+'>'+a.t,a.t+'>'+a.f]).n;}),
+    awaySecondsPerArrow:S.arrows.map(function(a){return awayInfo([a.f+'>'+a.t,a.t+'>'+a.f]).secs;}),
     pastesPerArrow:perArrow.map(function(p){return p.n;}),
     pasteCharsPerArrow:perArrow.map(function(p){return p.chars;}),
     pastedTextPerArrow:perArrow.map(function(p){return p.text;}),
     pastedOther:(S.pasteLog||[]).filter(function(e){return !arrowKeys[e.k];}).slice(0,40).map(function(e){
-      return{where:pasteWhere(e.k),chars:e.n||0,text:e.x||''};}),
+      return{where:pasteWhere(e.k),chars:e.n||0,text:(e.d?'[dragged in] ':'')+(e.x||'')};}),
     ts:new Date().toISOString()};
 }
 function sendTracker(){
@@ -1398,6 +1603,10 @@ document.getElementById('finishBtn').addEventListener('click',function(){
     btn.disabled=false;
     var now=new Date(),when=now.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
     if(ok===true){
+      /* submitted: let them out so they can save the PDF and reach Google Classroom */
+      lockReleased=true;
+      try{if(fsEl()&&document.exitFullscreen)document.exitFullscreen();}catch(e){}
+      try{lockGate();}catch(e){}
       S.lastSubmit=when+' on '+now.toLocaleDateString();save();
       showSubmit('ok','<b>Your assignment has been submitted.</b> Sent at '+when+' for student #'+esc(S.sid)+
         '. Next, choose <b>Save as PDF</b> and turn that in on Google Classroom as your backup.');
