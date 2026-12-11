@@ -362,6 +362,7 @@ table.crit td.c{width:40px;text-align:center;}
         <button class="mini" id="cloudLoad">LOAD</button>
         <span class="cloudmsg" id="cloudMsg"></span>
         <button id="mute">&#128266;</button>
+        <button id="finishBtn" style="background:#ED1B76;color:#fff;border:2px solid #ff7ab8;border-radius:10px;font-weight:900;font-size:15px;letter-spacing:.5px;padding:8px 16px;margin-left:10px;cursor:pointer;">SUBMIT &amp; PRINT</button>
       </div>
     </div>
     <div class="stages">
@@ -370,7 +371,7 @@ table.crit td.c{width:40px;text-align:center;}
       <button class="stage-btn" data-s="2"><span class="n">3</span>The Board</button>
       <button class="stage-btn" data-s="3"><span class="n">4</span>Explain</button>
       <button class="stage-btn" data-s="4"><span class="n">5</span>Loops</button>
-      <button class="stage-btn" data-s="5"><span class="n">6</span>Submit</button>
+      <button class="stage-btn" data-s="5"><span class="n">6</span>Checklist</button>
     </div>
   </div>
 
@@ -379,7 +380,7 @@ table.crit td.c{width:40px;text-align:center;}
     <div class="returnbar hidden" id="returnbar">
       <h3>&#9654; Picking up where you left off?</h3>
       <p>Type your <b>student number</b> below and your board comes back, as long as you are on the same Chromebook.</p>
-      <p style="font-size:1.6vh;color:#b7abce;">If you saved a file instead, use <b>LOAD FROM A FILE</b> on the Submit screen.</p>
+      <p style="font-size:1.6vh;color:#b7abce;">If you saved a file instead, use <b>LOAD FROM A FILE</b> on the Checklist screen.</p>
     </div>
     <div class="card">
       <h3>Who are you?</h3>
@@ -487,7 +488,7 @@ table.crit td.c{width:40px;text-align:center;}
   <div class="screen" id="s5">
     <div class="savebox">
       <h3>&#9888; Before the bell</h3>
-      <p style="font-size:1.8vh;line-height:1.55;">Press <b>FINISH &amp; PRINT MY REPORT</b> below, choose <b>Save as PDF</b>, and turn it in on Google Classroom. That is the whole submission.</p>
+      <p style="font-size:1.8vh;line-height:1.55;">Press <b>SUBMIT &amp; PRINT</b> at the top right. Your work is sent to your teacher the moment you press it. Then choose <b>Save as PDF</b> and turn that in on Google Classroom as your backup.</p>
       <p style="font-size:1.7vh;color:#b7abce;">The buttons below are only a safety net if a tab closes on you mid-period.</p>
       <div class="boardbar">
         <button class="btn teal" id="saveFile">SAVE TO A FILE (backup)</button>
@@ -500,8 +501,7 @@ table.crit td.c{width:40px;text-align:center;}
       <h3>Success Criteria</h3>
       <table class="crit" id="crittable"></table>
       <div class="boardbar" style="margin-top:1.4vh;">
-        <button class="btn" id="finishBtn">FINISH &amp; PRINT MY REPORT</button>
-        <span class="boardhint">Choose <b>Save as PDF</b>, then turn it in on Google Classroom.</span>
+        <span class="boardhint">When you are ready, press <b>SUBMIT &amp; PRINT</b> at the top right of the screen.</span>
       </div>
       <div class="warn" id="finishWarn"></div>
       <div id="submitMsg" style="display:none;color:#fff;font-weight:700;border-radius:12px;padding:1.6vh 1.2vw;margin-top:1.2vh;font-size:18px;line-height:1.4;"></div>
@@ -547,7 +547,7 @@ var CRITERIA=[
 var BASEKEY='gridgame-'+CFG.slug+'-v1';
 var S={sid:'',name:'',period:'',pos:{},arrows:[],expl:{},loops:{},trayWhy:{},undo:[],
        crit:[false,false,false,false,false,false,false],spineChecked:false,
-       t0:0,pastes:{expl:0,chars:0},pasteLog:[],tabs:{n:0,secs:0,x:0},awayLog:[],lastSubmit:'',stage:0};
+       t0:0,pastes:{expl:0,chars:0},pasteLog:[],tabs:{n:0,secs:0,x:0},awayLog:[],keys:{},lastSubmit:'',stage:0};
 function slotKey(){return BASEKEY+(S.sid?'::'+String(S.sid).replace(/\D/g,''):'');}
 function save(){try{localStorage.setItem(slotKey(),JSON.stringify(S));}catch(e){}}
 function pruneGone(){
@@ -835,6 +835,71 @@ document.addEventListener('webkitfullscreenchange',lockChange);
   };
 })();
 
+/* ---------------- special-key watcher (2026-12-10, Mike) ----------------
+   On these Chromebooks one key press opens Google Lens (or an app, or a game), and it is
+   as fast as typing a letter. A page cannot stop a Chromebook key, but it can usually SEE
+   it. Every press of a non-typing key or shortcut while the game is under way is tallied
+   by name ("Launcher x4, Alt+1 x2") and sent to the tracker. Ordinary typing, editing
+   shortcuts (copy, paste, undo, select all), zoom, volume and brightness are not counted.
+   Shortcuts the page is able to swallow (find, print, save, new tab...) are swallowed. */
+var lastKeyName='';
+function keyName(e){
+  var k=e.key||'',c=e.code||'';
+  if(k==='Meta'||k==='OS'||k==='Super'||k==='Hyper'||c.indexOf('Meta')===0||c.indexOf('OS')===0){
+    return e.altKey?'':'Launcher';     /* Alt then Launcher is the Chromebook Caps Lock shortcut */
+  }
+  if(/^(Audio|Brightness|Kbd|MicrophoneMute|Power|Eject|WakeUp|Standby)/.test(k))return'';
+  if(k==='Shift'||k==='Control'||k==='Alt'||k==='AltGraph'||k==='CapsLock'||k==='Tab'||k==='Enter'||k==='Escape'||
+     k==='Backspace'||k==='Delete'||k==='Home'||k==='End'||k==='PageUp'||k==='PageDown'||k.indexOf('Arrow')===0||k==='Dead'||k==='Process')return'';
+  var mods=(e.ctrlKey?'Ctrl+':'')+(e.altKey?'Alt+':'')+(e.metaKey?'Launcher+':'');
+  if(k.length===1){
+    if(!mods)return'';                                         /* ordinary typing */
+    var low=k.toLowerCase();
+    if(e.ctrlKey&&!e.altKey&&!e.metaKey&&'acvxzy0-=+'.indexOf(low)>=0)return'';   /* editing and zoom */
+    return mods+(e.shiftKey?'Shift+':'')+k.toUpperCase();
+  }
+  if(k==='Unidentified')return mods+'Key('+(c||'?')+')';
+  return mods+k;                                               /* F-keys, LaunchAssistant, PrintScreen, ZoomToggle, ... */
+}
+document.addEventListener('keydown',function(e){
+  try{
+    if(e.repeat||!S.sid||S.stage<1||lockReleased)return;
+    /* Launcher then Alt is Caps Lock on a Chromebook: take back the Launcher press
+       that was just counted, so capitalizing never shows up as a special key */
+    if(e.key==='Alt'&&e.metaKey&&lastKeyName==='Launcher'&&S.keys&&S.keys.Launcher>0){
+      S.keys.Launcher--;if(!S.keys.Launcher)delete S.keys.Launcher;lastKeyName='';save();return;
+    }
+    var n=keyName(e);if(!n)return;
+    if(!S.keys||typeof S.keys!=='object')S.keys={};
+    S.keys[n]=(S.keys[n]||0)+1;lastKeyName=n;save();
+    if(n!=='Launcher'){e.preventDefault();}
+  }catch(err){}
+},true);
+function keySummary(){
+  try{
+    var k=S.keys||{},a=Object.keys(k).sort(function(x,y){return k[y]-k[x];});
+    return a.map(function(n){return n+' x'+k[n];}).join(', ').slice(0,400);
+  }catch(e){return'';}
+}
+
+/* No copy, no cut once the game is under way (2026-12-10, Mike). Ctrl+C and Ctrl+X, and the
+   same two from any menu, do nothing. Stops a student copying one answer into the next box,
+   and stops them copying tile names or their work out to another tool. Each try is counted
+   with the special keys, so it shows in the tracker as "Copy tried x3". Silent: the student
+   is told nothing, it just does not work (Mike: no need to warn the kids). Typing, Ctrl+Z,
+   Ctrl+A and paste are untouched (paste is still logged word for word). */
+['copy','cut'].forEach(function(kind){
+  document.addEventListener(kind,function(e){
+    try{
+      if(!S.sid||S.stage<1||lockReleased)return;
+      e.preventDefault();e.stopPropagation();
+      var n=(kind==='copy'?'Copy':'Cut')+' tried';
+      if(!S.keys||typeof S.keys!=='object')S.keys={};
+      S.keys[n]=(S.keys[n]||0)+1;save();
+    }catch(err){}
+  },true);
+});
+
 /* No right-click menu once the game is under way (2026-12-10, Mike). Chrome's right-click
    menu is where "Search with Google Lens" and "Search Google for..." live, and it still
    opens in full screen. Nothing in the game needs it. The red spell-check underline
@@ -858,14 +923,15 @@ document.addEventListener('contextmenu',function(e){
       var t=S.tabs||{},away=awayAt?Math.round((Date.now()-awayAt)/1000):0;
       b.innerHTML='TEACHER CHECK &nbsp; left: <b>'+(t.n||0)+'</b> &nbsp; seconds away: <b>'+(t.secs||0)+'</b> &nbsp; full-screen exits: <b>'+(t.x||0)+
         '</b> &nbsp; pastes: <b>'+((S.pastes&&S.pastes.expl)||0)+'</b> &nbsp; lock: <b>'+lockMode()+'</b>'+
-        (away?' &nbsp; <span style="color:#b3261e">AWAY NOW '+away+'s</span>':'');
+        (away?' &nbsp; <span style="color:#b3261e">AWAY NOW '+away+'s</span>':'')+
+        '<br>special keys seen: <b>'+(keySummary()||'none yet')+'</b>'+(lastKeyName?' &nbsp; last: <b>'+lastKeyName+'</b>':'');
     }catch(e){}
   },500);
 })();
 
 /* In-game yes/no box. The browser's own confirm() pop-up throws a page out of full
    screen, which would count against a student who did nothing wrong. */
-function askBox(html,yes,cb){
+function askBox(html,yes,cb,no){
   var o=document.getElementById('askbox');
   if(!o){
     o=document.createElement('div');o.id='askbox';
@@ -876,7 +942,7 @@ function askBox(html,yes,cb){
   o.innerHTML='<div style="max-width:580px;background:#1b1530;border:2px solid #ED1B76;border-radius:16px;padding:26px 28px;'+
     'color:#F5EFE0;font-size:18px;line-height:1.5;text-align:center;">'+html+
     '<div style="margin-top:20px;display:flex;gap:14px;justify-content:center;">'+
-    '<button class="btn" id="askNo">CANCEL</button><button class="btn teal" id="askYes">'+yes+'</button></div></div>';
+    '<button class="btn" id="askNo">'+(no||'CANCEL')+'</button><button class="btn teal" id="askYes">'+yes+'</button></div></div>';
   o.style.display='flex';
   document.getElementById('askNo').onclick=function(){o.style.display='none';};
   document.getElementById('askYes').onclick=function(){o.style.display='none';cb();};
@@ -1436,7 +1502,7 @@ function renderTrayWhy(){
 
 /* ================= STAGE 5 : criteria + file backup + finish ================= */
 function renderCrit(){
-  try{if(S.lastSubmit)showSubmit('ok','Last submitted at '+esc(S.lastSubmit)+'. If you changed anything since then, press FINISH again.');}catch(e){}
+  try{if(S.lastSubmit)showSubmit('ok','Last submitted at '+esc(S.lastSubmit)+'. If you changed anything since then, press SUBMIT &amp; PRINT again.');}catch(e){}
   var t=document.getElementById('crittable');t.innerHTML='';
   CRITERIA.forEach(function(c,i){
     var tr=document.createElement('tr'),td1=document.createElement('td'),td2=document.createElement('td');
@@ -1524,6 +1590,8 @@ function trackerPayload(){
     pastes:S.pastes.expl||0,pasteChars:S.pastes.chars||0,
     tabOuts:(S.tabs&&S.tabs.n)||0,tabOutSeconds:(S.tabs&&S.tabs.secs)||0,
     lockMode:lockMode(),lockExits:(S.tabs&&S.tabs.x)||0,
+    specialKeys:keySummary(),
+    complete:!submitMissing.length,missing:submitMissing,auto:false,turnedIn:true,
     leftPerArrow:S.arrows.map(function(a){return awayInfo([a.f+'>'+a.t,a.t+'>'+a.f]).n;}),
     awaySecondsPerArrow:S.arrows.map(function(a){return awayInfo([a.f+'>'+a.t,a.t+'>'+a.f]).secs;}),
     pastesPerArrow:perArrow.map(function(p){return p.n;}),
@@ -1580,52 +1648,136 @@ function boardSVG(){
   });
   return s+'</svg>';
 }
+/* 2026-12-10 (Mike): ONE button, top right, on every screen: SUBMIT & PRINT.
+   Students were clicking the "Submit" tab and thinking they had turned it in, then
+   missing the real button at the bottom of that screen. Now:
+     - the tab is called Checklist, and there is no button at the bottom of it
+     - pressing SUBMIT & PRINT sends the work to the tracker straight away, whatever
+       state it is in. Only the student number, name and period are required.
+     - finished work then goes to the print box
+     - unfinished work is still sent; the student is shown what is missing and picks
+       KEEP WORKING or PRINT IT AS IS */
 document.getElementById('finishBtn').addEventListener('click',function(){
+  var btn=this,who=[];
+  if(!S.sid)who.push('student number');
+  if(!S.name.trim())who.push('name');
+  if(!S.period)who.push('period');
+  if(who.length){
+    go(0);flash('Fill in your '+who.join(', ')+' first, then press SUBMIT & PRINT.','bad');
+    try{window.scrollTo(0,0);}catch(e){}
+    return;
+  }
+  go(5);
   var warn=document.getElementById('finishWarn');warn.textContent='';
+  finishNow(btn,workMissing());
+});
+var submitMissing=[];
+function workMissing(){
   var st=status(),missing=[];
-  if(!S.sid)missing.push('your STUDENT NUMBER');
-  if(!S.name.trim())missing.push('your NAME');
-  if(!S.period)missing.push('your PERIOD');
   if(!st.spineOk)missing.push('the full spine in order ('+st.spineOnBoard+'/'+SPINE.length+' placed, '+st.spineInOrder+'/'+(SPINE.length-1)+' linked)');
   if(st.branchN<NEED_BRANCH)missing.push(NEED_BRANCH+' other pieces connected ('+st.branchN+'/'+NEED_BRANCH+')');
   if(st.depth<NEED_DEPTH)missing.push('a chain '+NEED_DEPTH+' causes deep (yours is '+st.depth+')');
   if(st.loopsNamed<1)missing.push('one named loop');
   if(st.filmsOk<NEED_FILMS)missing.push('the film'+(NEED_FILMS>1?'s':'')+' connected with a scene ('+st.filmsOk+'/'+NEED_FILMS+')');
-  if(!st.explAll)missing.push('a sentence on every arrow');
-  if(missing.length){warn.innerHTML='Before you submit, finish: '+missing.join(' &nbsp;·&nbsp; ');return;}
+  if(!st.explAll){
+    var done=S.arrows.filter(function(a){return (S.expl[a.f+'>'+a.t]||'').trim();}).length;
+    missing.push('a sentence on every arrow ('+done+'/'+S.arrows.length+' written)');
+  }
+  return missing;
+}
+/* AUTO-SAVE TO THE TRACKER (2026-12-10, Mike). A student who never presses the button
+   used to leave no row at all. Now the current state is sent quietly, marked as an
+   auto-save, whenever they open the Checklist tab or leave or close the page. At most
+   once every 90 seconds, and only once there is a student number and a tile on the
+   board. The student sees nothing. */
+var autoAt=0;
+function autoSend(){
+  try{
+    if(!S.sid||!TRACKER_URL||TRACKER_URL.indexOf('http')!==0)return;
+    if(!Object.keys(S.pos||{}).length)return;
+    if(Date.now()-autoAt<90000)return;
+    autoAt=Date.now();
+    submitMissing=workMissing();
+    var p=trackerPayload();p.auto=true;p.turnedIn=!!S.lastSubmit;
+    var body=JSON.stringify(p);
+    if(navigator.sendBeacon)navigator.sendBeacon(TRACKER_URL,new Blob([body],{type:'text/plain;charset=UTF-8'}));
+    else fetch(TRACKER_URL,{method:'POST',mode:'no-cors',keepalive:true,headers:{'Content-Type':'text/plain;charset=UTF-8'},body:body});
+  }catch(e){}
+}
+/* WHO STARTED (2026-12-10, Mike). The moment a student has typed a student number and gone
+   past the Briefing, one quiet note goes to the tracker, even with nothing on the board yet.
+   Their row shows NOT TURNED IN until they press SUBMIT & PRINT, so a student who starts and
+   never finishes is on the sheet instead of invisible. Once per page load. */
+var startPinged='';
+function startPing(){
+  try{
+    if(!S.sid||S.stage<1||startPinged===S.sid||S.lastSubmit)return;
+    if(!TRACKER_URL||TRACKER_URL.indexOf('http')!==0)return;
+    startPinged=S.sid;
+    submitMissing=workMissing();
+    var p=trackerPayload();p.auto=true;p.turnedIn=false;p.started=true;
+    var body=JSON.stringify(p);
+    if(navigator.sendBeacon)navigator.sendBeacon(TRACKER_URL,new Blob([body],{type:'text/plain;charset=UTF-8'}));
+    else fetch(TRACKER_URL,{method:'POST',mode:'no-cors',keepalive:true,headers:{'Content-Type':'text/plain;charset=UTF-8'},body:body});
+  }catch(e){}
+}
+setInterval(startPing,4000);
+document.addEventListener('visibilitychange',function(){if(document.hidden)autoSend();});
+window.addEventListener('pagehide',autoSend);
+(function(){var t=document.querySelector('.stage-btn[data-s="5"]');if(t)t.addEventListener('click',autoSend);})();
+function lockRelease(){
+  lockReleased=true;
+  try{if(fsEl()&&document.exitFullscreen)document.exitFullscreen();}catch(e){}
+  try{lockGate();}catch(e){}
+}
+function printSoon(){
   musicStopped=true;fadeOutMusic();
+  setTimeout(function(){window.print();},900);
+}
+function finishNow(btn,missing){
+  submitMissing=missing||[];
+  autoAt=Date.now();          /* a real submission is going out; no auto-save on top of it */
   buildReport();
   document.title=CFG.pdfName+'-'+(S.sid||S.name.trim().replace(/\s+/g,'')||'Student');
-  /* 2026-12-10 (Mike): tell the student plainly whether the work was sent, BEFORE the
-     print box opens. */
-  var btn=this;btn.disabled=true;
+  btn.disabled=true;
   showSubmit('wait','Sending your work to your teacher&hellip;');
   submitTracker(function(ok){
     btn.disabled=false;
     var now=new Date(),when=now.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
     if(ok===true){
-      /* submitted: let them out so they can save the PDF and reach Google Classroom */
-      lockReleased=true;
-      try{if(fsEl()&&document.exitFullscreen)document.exitFullscreen();}catch(e){}
-      try{lockGate();}catch(e){}
       S.lastSubmit=when+' on '+now.toLocaleDateString();save();
-      showSubmit('ok','<b>Your assignment has been submitted.</b> Sent at '+when+' for student #'+esc(S.sid)+
-        '. Next, choose <b>Save as PDF</b> and turn that in on Google Classroom as your backup.');
-    }else if(ok==='busy'){
-      showSubmit('bad','<b>NOT saved yet.</b> The gradebook was busy with another student. Wait ten seconds, then press FINISH again.');
+      if(!submitMissing.length){
+        /* done: let them out so they can save the PDF and reach Google Classroom */
+        lockRelease();
+        showSubmit('ok','<b>Your assignment has been submitted.</b> Sent at '+when+' for student #'+esc(S.sid)+
+          '. Next, choose <b>Save as PDF</b> and turn that in on Google Classroom as your backup.');
+        printSoon();
+      }else{
+        showSubmit('ok','<b>Your work so far has been submitted.</b> Sent at '+when+' for student #'+esc(S.sid)+
+          '. It is not finished yet. Press SUBMIT &amp; PRINT again when it is.');
+        askBox('<b>YOUR WORK WAS SENT</b><br><span style="font-size:16px">It is not finished yet. Still missing:</span>'+
+          '<div style="text-align:left;font-size:16px;margin:10px 0 12px;">&bull; '+submitMissing.join('<br>&bull; ')+'</div>'+
+          'Keep working and press SUBMIT &amp; PRINT again when you are done, or print it the way it is.<br>'+
+          '<b>Do not fill boxes with nonsense.</b> A blank box and a junk box are graded the same.',
+          'PRINT IT AS IS',function(){lockRelease();printSoon();},'KEEP WORKING');
+      }
+      return;
+    }
+    if(ok==='busy'){
+      showSubmit('bad','<b>NOT saved yet.</b> The gradebook was busy with another student. Wait ten seconds, then press SUBMIT &amp; PRINT again.');
     }else if(ok==='error'){
       showSubmit('bad','<b>NOT saved.</b> Your work reached the gradebook but it could not be written down. '+
         'Save the PDF now and tell your teacher.');
     }else if(ok===false){
-      showSubmit('bad','<b>NOT submitted.</b> This Chromebook could not reach the internet. Check the wifi, then press FINISH again. '+
+      showSubmit('bad','<b>NOT submitted.</b> This Chromebook could not reach the internet. Check the wifi, then press SUBMIT &amp; PRINT again. '+
         'Save the PDF now so you do not lose your work.');
     }else{
-      showSubmit('bad','<b>We could not confirm your work was sent.</b> Wait a minute, then press FINISH again. '+
+      showSubmit('bad','<b>We could not confirm your work was sent.</b> Wait a minute, then press SUBMIT &amp; PRINT again. '+
         'Save the PDF now as your backup.');
     }
-    setTimeout(function(){window.print();},1100);
+    printSoon();
   });
-});
+}
 function showSubmit(kind,html){
   var m=document.getElementById('submitMsg');if(!m)return;
   m.style.display='block';
@@ -1669,6 +1821,8 @@ function buildReport(){
   h+='<h1>GRID GAME — '+CFG.reportTitle+'</h1>';
   h+='<div class="meta"><b>'+esc(S.name)+'</b> &middot; #'+esc(S.sid)+' &middot; Period '+esc(S.period)+
      ' &middot; '+CFG.reportRange+'</div>';
+  if(submitMissing.length)h+='<div style="border:2px solid #b3261e;padding:8px 12px;margin:8px 0;font-weight:700;">TURNED IN UNFINISHED. Still missing: '+
+    submitMissing.map(esc).join('; ')+'</div>';
   h+='<h2>My Board</h2>'+boardSVG();
   h+='<div class="pagebreak"></div><h2>My Causal Chain, In Sentences</h2>';
   h+='<table><tr><th style="width:34%">The claim</th><th>Why I say so</th></tr>';
