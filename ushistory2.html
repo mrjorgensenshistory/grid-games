@@ -615,8 +615,23 @@ document.getElementById('mute').addEventListener('click',function(){
   else{musicStopped=true;bgm.pause();this.textContent='🔇';}
 });
 
+/* MUSIC ENDS AT THE BOARD (2026-12-11, Mike: "it gets old fast"). The song plays over the title,
+   the Briefing and the Spine. It fades out for good the moment a student reaches The Board, or
+   after 2 minutes, whichever comes first, and the speaker button goes away so it cannot be
+   turned back on. */
+var musicOver=false;
+function endMusic(){
+  if(musicOver)return;musicOver=true;musicStopped=true;
+  try{if(!bgm.paused)fadeOutMusic();}catch(e){}
+  try{var m=document.getElementById('mute');if(m)m.style.display='none';}catch(e){}
+}
+bgm.addEventListener('playing',function(){if(musicOver){try{bgm.pause();}catch(e){}}});
+(function(){var started=false;bgm.addEventListener('playing',function(){
+  if(started)return;started=true;setTimeout(endMusic,120000);});})();
+
 /* ---------------- stage nav ---------------- */
 function go(n){
+  if(n>=2)endMusic();
   S.stage=n;save();
   var screens=document.querySelectorAll('.screen');
   for(var i=0;i<screens.length;i++)screens[i].classList.toggle('on',i===n);
@@ -677,6 +692,9 @@ document.addEventListener('paste',function(e){
   if(t.tagName!=='TEXTAREA'&&t.tagName!=='INPUT')return;
   if(!t.closest('.expl')&&!t.closest('.loopbox')&&!t.closest('.trayleft'))return;
   var txt='';try{txt=((e.clipboardData||window.clipboardData).getData('text')||'');}catch(err){}
+  /* PASTE IS BLOCKED (2026-12-10, Mike). Nothing goes into the box. The try is still counted,
+     and the exact words they tried to paste are still kept for the tracker. Silent. */
+  try{e.preventDefault();}catch(err){}
   S.pastes.expl=(S.pastes.expl||0)+1;S.pastes.chars=(S.pastes.chars||0)+txt.length;
   /* 2026-12-10 (Mike): keep WHICH box each paste went into and the exact words pasted
      (first 500 characters of each), so the tracker can show them beside the sentence. */
@@ -740,7 +758,9 @@ document.addEventListener('drop',function(e){
     var t=e.target;if(!t||!t.closest)return;
     if(t.tagName!=='TEXTAREA'&&t.tagName!=='INPUT')return;
     if(!t.closest('.expl')&&!t.closest('.loopbox')&&!t.closest('.trayleft'))return;
-    var txt=(e.dataTransfer&&e.dataTransfer.getData('text'))||'';if(!txt)return;
+    var txt=(e.dataTransfer&&e.dataTransfer.getData('text'))||'';
+    e.preventDefault();          /* dragging text in is blocked too, and logged the same way */
+    if(!txt)return;
     S.pastes.expl=(S.pastes.expl||0)+1;S.pastes.chars=(S.pastes.chars||0)+txt.length;
     if(!Array.isArray(S.pasteLog))S.pasteLog=[];
     if(S.pasteLog.length<300)S.pasteLog.push({k:t.getAttribute('data-pk')||'',n:txt.length,x:txt.slice(0,500),d:1,
@@ -861,17 +881,53 @@ function keyName(e){
   if(k==='Unidentified')return mods+'Key('+(c||'?')+')';
   return mods+k;                                               /* F-keys, LaunchAssistant, PrintScreen, ZoomToggle, ... */
 }
+/* BOARD COVER (2026-12-11, Mike). The Launcher key is the one key a web page cannot stop on a
+   Chromebook, and it is how students reach Lens. So the instant it goes down, the whole game is
+   covered by a solid screen. Lens reads what is on the screen, and now what is on the screen is
+   the cover, not the tiles or the sentence starter. The cover stays until the student clicks its
+   button, and clicking in the game is what closes Lens, so the board is never showing while
+   Lens is open. The same cover comes up whenever the game stops being the active window; if that
+   lasts under a second and a half (a notification, entering full screen) it clears by itself.
+   Nothing new is sent to the tracker: the Launcher press and the time away are already counted. */
+var coverEl=null,coverWhy='',coverBlurAt=0;
+function coverWanted(){return !!S.sid&&S.stage>=1&&!lockReleased&&!printingNow;}
+function showCover(why){
+  if(!coverWanted())return;
+  if(!coverEl){
+    coverEl=document.createElement('div');coverEl.id='boardcover';
+    coverEl.style.cssText='position:fixed;left:0;top:0;right:0;bottom:0;z-index:9400;background:#0a0810;display:none;'+
+      'flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;color:#F5EFE0;';
+    coverEl.innerHTML='<div style="font-size:36px;font-weight:900;color:#ED1B76;letter-spacing:2px;">THIS WAS RECORDED</div>'+
+      '<div style="font-size:18px;max-width:560px;margin:14px 0 24px;line-height:1.5;">Something other than the game was opened. Close it, then go back to your board.</div>'+
+      '<button id="coverBack" style="font:inherit;font-size:19px;font-weight:900;padding:14px 26px;border:0;border-radius:8px;background:#F5EFE0;color:#0a0810;cursor:pointer;">BACK TO MY BOARD</button>';
+    document.body.appendChild(coverEl);
+    document.getElementById('coverBack').addEventListener('click',function(){hideCover();});
+  }
+  if(why==='key'||!coverWhy)coverWhy=why;
+  coverEl.style.display='flex';
+}
+function hideCover(){if(coverEl)coverEl.style.display='none';coverWhy='';}
+window.addEventListener('blur',function(){coverBlurAt=Date.now();showCover('blur');});
+window.addEventListener('focus',function(){if(coverWhy==='blur'&&Date.now()-coverBlurAt<1500)hideCover();});
+document.addEventListener('visibilitychange',function(){
+  if(document.hidden){coverBlurAt=Date.now();showCover('blur');}
+  else if(coverWhy==='blur'&&Date.now()-coverBlurAt<1500)hideCover();
+});
+
 document.addEventListener('keydown',function(e){
   try{
     if(e.repeat||!S.sid||S.stage<1||lockReleased)return;
     /* Launcher then Alt is Caps Lock on a Chromebook: take back the Launcher press
        that was just counted, so capitalizing never shows up as a special key */
     if(e.key==='Alt'&&e.metaKey&&lastKeyName==='Launcher'&&S.keys&&S.keys.Launcher>0){
-      S.keys.Launcher--;if(!S.keys.Launcher)delete S.keys.Launcher;lastKeyName='';save();return;
+      S.keys.Launcher--;if(!S.keys.Launcher)delete S.keys.Launcher;lastKeyName='';save();
+      if(coverWhy==='key')hideCover();       /* it was only Caps Lock: uncover at once */
+      return;
     }
     var n=keyName(e);if(!n)return;
     if(!S.keys||typeof S.keys!=='object')S.keys={};
     S.keys[n]=(S.keys[n]||0)+1;lastKeyName=n;save();
+    if(n==='Launcher')showCover('key');
     if(n!=='Launcher'){e.preventDefault();}
   }catch(err){}
 },true);
