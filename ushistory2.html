@@ -547,9 +547,11 @@ var CRITERIA=[
 var BASEKEY='gridgame-'+CFG.slug+'-v1';
 var S={sid:'',name:'',period:'',pos:{},arrows:[],expl:{},loops:{},trayWhy:{},undo:[],
        crit:[false,false,false,false,false,false,false],spineChecked:false,
-       t0:0,pastes:{expl:0,chars:0},pasteLog:[],tabs:{n:0,secs:0,x:0},awayLog:[],keys:{},lastSubmit:'',stage:0};
+       t0:0,pastes:{expl:0,chars:0},pasteLog:[],tabs:{n:0,secs:0,x:0},awayLog:[],keys:{},lastSubmit:'',stage:0,
+       pin:'',savedAt:0};
 function slotKey(){return BASEKEY+(S.sid?'::'+String(S.sid).replace(/\D/g,''):'');}
-function save(){try{localStorage.setItem(slotKey(),JSON.stringify(S));}catch(e){}}
+var cloudDirty=false;
+function save(){try{S.savedAt=Date.now();cloudDirty=true;localStorage.setItem(slotKey(),JSON.stringify(S));}catch(e){}}
 function pruneGone(){
   var ok={};ALL.forEach(function(it){ok[it.id]=1;});var k;
   for(k in S.pos)if(!ok[k])delete S.pos[k];
@@ -654,6 +656,168 @@ function markDone(){
   for(var i=0;i<flags.length;i++)btns[i].classList.toggle('done',!!flags[i]);
 }
 
+/* ================= CLOUD SAVE (2026-12-12, Mike) =================
+   The board used to live only on the Chromebook it was made on. Now a copy goes to the 'Saves'
+   tab of the tracker, so a student can pick their board up on any Chromebook.
+     - The first time past the Briefing, the student picks a 4-digit SAVE CODE (their birthday as
+       month and year, or any four digits). It is light protection, not security: it stops a
+       classmate who knows a student number from opening or changing that student's board.
+     - On the same Chromebook nothing changes and the code is never asked for again.
+     - On a different Chromebook, typing the student number finds the saved board and asks for
+       the code before loading it.
+   These requests carry no 'game' field on purpose: a tracker script that has not been updated
+   answers 'no game' and does nothing, and the game then leaves cloud saving switched off. */
+var cloudState='',cloudBad=false,pinOpen=false,cloudReset=false;
+function cloudPost(obj,cb){
+  try{
+    if(!window.fetch||!TRACKER_URL||TRACKER_URL.indexOf('http')!==0){if(cb)cb('');return;}
+    obj.g=GAME_NAME;
+    fetch(TRACKER_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},redirect:'follow',body:JSON.stringify(obj)})
+      .then(function(r){return r.text();})
+      .then(function(t){if(cb)cb(String(t||''));},function(){if(cb)cb('');});
+  }catch(e){if(cb)cb('');}
+}
+function cloudBody(){
+  var o={},k;for(k in S){if(k!=='undo'&&k!=='pin')o[k]=S[k];}
+  var b={save:true,g:GAME_NAME,studentNumber:S.sid,name:S.name,pin:S.pin,savedAt:S.savedAt||Date.now(),state:JSON.stringify(o)};
+  if(cloudReset)b.reset=true;      /* they chose START A NEW BOARD: this board and code replace the saved one */
+  return b;
+}
+function cloudReady(){return cloudState==='on'&&!cloudBad&&!!S.sid&&/^\d{4}$/.test(S.pin||'')&&S.stage>=1;}
+function cloudSave(){
+  if(!cloudReady()||!cloudDirty)return;
+  cloudDirty=false;
+  cloudPost(cloudBody(),function(t){
+    t=t.replace(/\s+/g,'');
+    if(t==='wrongpin')cloudBad=true;        /* someone else's code owns this row: stop, quietly */
+    else if(t==='ok')cloudReset=false;      /* the new board has taken over; ordinary saves from here */
+    else cloudDirty=true;                   /* did not arrive: try again on the next round */
+  });
+}
+function cloudSaveNow(){
+  try{
+    if(!cloudReady()||!cloudDirty||!navigator.sendBeacon)return;
+    cloudDirty=false;
+    navigator.sendBeacon(TRACKER_URL,new Blob([JSON.stringify(cloudBody())],{type:'text/plain;charset=UTF-8'}));
+  }catch(e){}
+}
+setInterval(cloudSave,45000);
+document.addEventListener('visibilitychange',function(){if(document.hidden)cloudSaveNow();});
+window.addEventListener('pagehide',cloudSaveNow);
+
+function cloudParse(t){
+  try{var o=JSON.parse(t);if(o&&typeof o.state==='string'&&o.state.charAt(0)==='{')return o;}catch(e){}
+  return null;
+}
+function cloudApply(v,o,pin,msg){
+  try{
+    var st=JSON.parse(o.state);st.pin=pin;st.undo=[];st.sid=v;
+    localStorage.setItem(BASEKEY+'::'+v,JSON.stringify(st));
+    if(!loadSlot(v))return false;
+    S.sid=v;psid.value=v;pn.value=S.name||'';pp.value=S.period||'';
+    try{localStorage.setItem(slotKey(),JSON.stringify(S));}catch(e){}
+    cloudDirty=false;
+    idtag();markDone();refreshReturnBar();
+    try{layoutBoard();drawArrows();updateChips();}catch(e){}
+    flash(msg,'ok');
+    return true;
+  }catch(e){return false;}
+}
+function boardStarted(){return Object.keys(S.pos||{}).length>0;}
+function cloudOnNumber(v,hadLocal,localAt){
+  cloudState='';cloudBad=false;
+  /* Opening a board is not a change to it. Put back the time it was really last worked on, so
+     an old copy on this Chromebook is never mistaken for the newest and pushed over a newer one. */
+  if(hadLocal){S.savedAt=localAt||0;cloudDirty=false;try{localStorage.setItem(slotKey(),JSON.stringify(S));}catch(e){}}
+  cloudPost({load:true,studentNumber:v},function(t){
+    t=t.replace(/\s+/g,'');
+    if(S.sid!==v)return;
+    if(t!=='none'&&t!=='pin'){cloudState='off';return;}     /* old tracker script, or no connection */
+    cloudState='on';
+    if(t!=='pin')return;                                     /* nothing saved for this student yet */
+    if(hadLocal&&/^\d{4}$/.test(S.pin||'')){
+      /* this Chromebook has a copy; take the tracker's only if it is newer (they worked elsewhere since) */
+      cloudPost({load:true,studentNumber:v,pin:S.pin},function(t2){
+        var o=cloudParse(t2);
+        if(o&&S.sid===v&&Number(o.savedAt)>(Number(localAt)||0)+1000&&Number(o.savedAt)>(Number(S.savedAt)||0))cloudApply(v,o,S.pin,'Your newest board was loaded.');
+      });
+      return;
+    }
+    if(!boardStarted())pinRestore(v);
+  });
+}
+
+/* ---- the save-code box ---- */
+function pinBox(title,text,okLabel,altLabel,onOk,onAlt){
+  var o=document.getElementById('pinbox');
+  if(!o){
+    o=document.createElement('div');o.id='pinbox';
+    o.style.cssText='position:fixed;left:0;top:0;right:0;bottom:0;z-index:9300;background:rgba(10,8,16,.94);display:flex;'+
+      'align-items:center;justify-content:center;text-align:center;padding:24px;color:#F5EFE0;';
+    o.innerHTML='<div style="max-width:560px;">'+
+      '<div id="pinTitle" style="font-size:30px;font-weight:900;color:#ED1B76;letter-spacing:2px;"></div>'+
+      '<div id="pinText" style="font-size:18px;line-height:1.5;margin:14px 0 18px;"></div>'+
+      '<input id="pinInput" inputmode="numeric" maxlength="4" autocomplete="off" style="font:inherit;font-size:34px;letter-spacing:12px;text-align:center;width:210px;padding:10px;border-radius:8px;border:2px solid #F5EFE0;background:#fff;color:#0a0810;">'+
+      '<div id="pinMsg" style="min-height:24px;margin:12px 0;font-weight:bold;color:#ffb3c7;"></div>'+
+      '<button id="pinOk" style="font:inherit;font-size:19px;font-weight:900;padding:13px 24px;border:0;border-radius:8px;background:#F5EFE0;color:#0a0810;cursor:pointer;margin:0 6px;"></button>'+
+      '<button id="pinAlt" style="font:inherit;font-size:15px;padding:13px 18px;border:1px solid #F5EFE0;border-radius:8px;background:transparent;color:#F5EFE0;cursor:pointer;margin:0 6px;"></button>'+
+      '</div>';
+    document.body.appendChild(o);
+    document.getElementById('pinInput').addEventListener('input',function(){this.value=this.value.replace(/\D/g,'').slice(0,4);});
+    document.getElementById('pinInput').addEventListener('keydown',function(e){if(e.key==='Enter')document.getElementById('pinOk').click();});
+  }
+  document.getElementById('pinTitle').textContent=title;
+  document.getElementById('pinText').innerHTML=text;
+  document.getElementById('pinMsg').textContent='';
+  var inp=document.getElementById('pinInput');inp.value='';
+  var okB=document.getElementById('pinOk'),altB=document.getElementById('pinAlt');
+  okB.textContent=okLabel;okB.disabled=false;
+  altB.style.display=altLabel?'':'none';altB.textContent=altLabel||'';
+  okB.onclick=function(){
+    var p=inp.value.replace(/\D/g,'');
+    if(p.length!==4){document.getElementById('pinMsg').textContent='Type 4 digits.';return;}
+    onOk(p);
+  };
+  altB.onclick=function(){if(onAlt)onAlt();};
+  o.style.display='flex';pinOpen=true;
+  setTimeout(function(){try{inp.focus();}catch(e){}},50);
+}
+function pinClose(){var o=document.getElementById('pinbox');if(o)o.style.display='none';pinOpen=false;}
+function pinSay(m){var e=document.getElementById('pinMsg');if(e)e.textContent=m;}
+function pinRestore(v){
+  pinBox('YOUR BOARD IS SAVED',
+    'A board is saved for student #'+esc(v)+'. Type your 4-digit save code to bring it back.',
+    'LOAD MY BOARD','START A NEW BOARD',
+    function(p){
+      document.getElementById('pinOk').disabled=true;pinSay('Checking...');
+      cloudPost({load:true,studentNumber:v,pin:p},function(t){
+        document.getElementById('pinOk').disabled=false;
+        var o=cloudParse(t);
+        if(o&&S.sid===v&&cloudApply(v,o,p,'Welcome back. Your board is loaded.')){pinClose();return;}
+        pinSay(t.replace(/\s+/g,'')==='wrongpin'?'That code does not match. Try again, or start a new board.':'Could not reach the save. Try again.');
+      });
+    },
+    /* FORGOT THE CODE (Mike, 12/12): nobody hands codes out. The student starts over. The first
+       press only warns; the second one does it. They then pick a new code like a new student,
+       and the new board replaces the saved one. */
+    function(){
+      if(!pinRestore.armed){pinRestore.armed=true;
+        pinSay('Starting a new board ERASES your saved board. Press START A NEW BOARD again to do it.');return;}
+      pinRestore.armed=false;cloudReset=true;pinClose();
+    });
+  pinRestore.armed=false;
+}
+function pinSet(){
+  pinBox('PICK A SAVE CODE',
+    'Type 4 digits you will remember. Your birthday as month and year works (0309 for March 2009), or pick any 4 digits.<br>You will need it to open your board on a different Chromebook.',
+    'SAVE IT','',
+    function(p){S.pin=p;save();pinClose();cloudSave();});
+}
+/* once a student is past the Briefing and the tracker can take saves, ask for a code if there is none */
+setInterval(function(){
+  try{if(cloudState==='on'&&!cloudBad&&!pinOpen&&S.sid&&S.stage>=1&&!/^\d{4}$/.test(S.pin||''))pinSet();}catch(e){}
+},3000);
+
 /* ---------------- identity ---------------- */
 var psid=document.getElementById('psid'),pn=document.getElementById('pname'),pp=document.getElementById('pperiod');
 function idtag(){
@@ -664,12 +828,13 @@ psid.addEventListener('change',function(){
   var v=psid.value.replace(/\D/g,'');
   if(!v){S.sid='';save();idtag();return;}
   /* reopen this student's own saved board on this device, if there is one */
-  if(loadSlot(v)){
+  var hadLocal=loadSlot(v),localAt=hadLocal?(Number(S.savedAt)||0):0;
+  if(hadLocal){
     S.sid=v;pn.value=S.name;pp.value=S.period;
     flash('Welcome back. Your board is loaded.','ok');
     layoutBoard();drawArrows();updateChips();
   }else{S.sid=v;}
-  psid.value=v;save();idtag();markDone();refreshReturnBar();
+  psid.value=v;save();idtag();markDone();refreshReturnBar();cloudOnNumber(v,hadLocal,localAt);
 });
 pn.addEventListener('input',function(){S.name=pn.value;save();idtag();markDone();});
 pp.addEventListener('change',function(){S.period=pp.value;save();idtag();markDone();});
