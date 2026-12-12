@@ -148,7 +148,11 @@ function local(sid){try{var o=JSON.parse(localStorage.getItem(lkey(sid))||'null'
 function forget(sid){try{localStorage.removeItem(lkey(sid));}catch(e){}}
 function adopt(o){var n=fresh();for(var k in n){if(o&&o[k]!==undefined&&o[k]!==null)n[k]=o[k];}return n;}
 function need(){return DEF&&DEF.needS?DEF.needS:(S.level==='Honors'?4:3);}
-function sentences(t){var m=(t||'').match(/[^.!?]+[.!?]+["'”’)]*(\s|$)/g);return m?m.length:((t||'').trim()?1:0);}
+function sentences(t){
+  t=String(t||'').replace(/\b(pp|pgs|pg|p|mr|mrs|ms|dr|vs|st|jr|sr)\./gi,'$1')
+    .replace(/\b((?:[A-Za-z]\.){2,})(\s+[a-z])?/g,function(m,a,b){return a.replace(/\./g,'')+(b?b:'.');});
+  var m=t.match(/[^.!?]+[.!?]+["'\u201d\u2019)]*(\s|$)/g);return m?m.length:(t.trim()?1:0);
+}
 function inGame(){return working&&!released;}
 function ik(it){return it.l+'#'+it.n;}
 function label(it){return (it.l?it.l+'  ':'')+'#'+it.n;}
