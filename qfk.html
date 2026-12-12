@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QFK</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;background:#f3f1ec;color:#1c1c1c;font-family:Arial,Helvetica,sans-serif;font-size:17px;line-height:1.45}
+.bar{position:sticky;top:0;z-index:5;background:#1f3864;color:#fff;padding:10px 18px;display:flex;align-items:center;gap:14px}
+.bar h1{font-size:19px;margin:0;flex:1}
+.bar .who{font-size:14px;opacity:.9}
+button{font:inherit;cursor:pointer;border:0;border-radius:6px;padding:10px 18px;font-weight:bold}
+button:disabled{opacity:.55;cursor:default}
+#finishBtn{background:#f2c230;color:#1c1c1c}
+.wrap{max-width:900px;margin:0 auto;padding:18px}
+.card{background:#fff;border:1px solid #d9d5cc;border-radius:8px;padding:18px 20px;margin:0 0 18px}
+.card h2{font-size:18px;margin:0 0 4px}
+.skill{font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:#7a5c00;font-weight:bold}
+.q{font-size:19px;font-weight:bold;margin:2px 0 12px}
+label{display:block;font-weight:bold;font-size:15px;margin:12px 0 4px}
+textarea,input,select{font:inherit;width:100%;border:1px solid #9a968c;border-radius:6px;padding:9px 10px;background:#fffdf8}
+textarea{min-height:170px;resize:vertical}
+.row{display:flex;gap:12px}.row>div{flex:1}
+.start{max-width:560px;margin:6vh auto}
+.start button{background:#1f3864;color:#fff;width:100%;margin-top:18px;font-size:18px}
+.start button.second{background:#e4e0d6;color:#1c1c1c;font-size:15px;margin-top:10px}
+.msg{min-height:22px;font-weight:bold;margin-top:10px}.bad{color:#a11}.good{color:#176b2c}
+.race p{margin:4px 0}
+.hidden{display:none!important}
+#pinIn{font-size:30px;letter-spacing:.4em;text-align:center}
+.list a{display:block;padding:12px 14px;margin:8px 0;border:1px solid #d9d5cc;border-radius:6px;color:#1f3864;font-weight:bold;text-decoration:none;background:#fffdf8}
+.list a span{display:block;font-weight:normal;color:#555;font-size:15px}
+#gate,#ask{position:fixed;inset:0;z-index:50;background:#1f3864;color:#fff;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px}
+#gate div,#ask div{max-width:620px}
+#gate h2,#ask h2{font-size:30px;margin:0 0 10px}
+#gate button,#ask button{background:#f2c230;color:#1c1c1c;font-size:19px;margin:16px 8px 0}
+#ask{background:rgba(20,30,55,.97)}
+#ask ul{text-align:left}
+#done{position:fixed;inset:0;z-index:70;background:#176b2c;color:#fff;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px}
+#done h2{font-size:38px;margin:0 0 14px}
+#done p{font-size:19px;margin:6px 0}
+#check{position:fixed;left:8px;bottom:8px;z-index:80;background:#000;color:#0f0;font:12px monospace;padding:8px;max-width:520px}
+@media print{body *{display:none!important}}
+</style>
+</head>
+<body>
+
+<div id="listScreen" class="wrap start hidden">
+  <div class="card list">
+    <div class="skill">Quest for Knowledge</div>
+    <h2>Pick your QFK</h2>
+    <div id="listBox"></div>
+    <div id="listMsg" class="msg bad"></div>
+  </div>
+</div>
+
+<div id="startScreen" class="wrap start hidden">
+  <div class="card">
+    <div class="skill">Quest for Knowledge</div>
+    <h2 id="startTitle"></h2>
+    <p>You need your textbook. The questions are in the book. Every answer is typed here as a paragraph, with a quote and page number from the book.</p>
+    <label for="sid">Student number</label><input id="sid" inputmode="numeric" autocomplete="off">
+    <label for="sname">First and last name</label><input id="sname" autocomplete="off">
+    <div class="row">
+      <div><label for="speriod">Period</label><select id="speriod"><option value="">Pick one</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></div>
+      <div><label for="slevel">Class</label><select id="slevel"><option value="">Pick one</option><option>Regular</option><option>Honors</option></select></div>
+    </div>
+    <button id="startBtn">START</button>
+    <div id="startMsg" class="msg bad"></div>
+  </div>
+</div>
+
+<div id="pinScreen" class="wrap start hidden">
+  <div class="card">
+    <div class="skill" id="pinSkill"></div>
+    <h2 id="pinH"></h2>
+    <p id="pinP"></p>
+    <input id="pinIn" inputmode="numeric" maxlength="4" autocomplete="off">
+    <button id="pinGo"></button>
+    <button id="pinOver" class="second hidden">START OVER</button>
+    <div id="pinMsg" class="msg bad"></div>
+  </div>
+</div>
+
+<div id="work" class="hidden">
+  <div class="bar">
+    <h1 id="barTitle"></h1>
+    <span class="who" id="who"></span>
+    <button id="finishBtn">SUBMIT</button>
+  </div>
+  <div class="wrap">
+    <div id="topMsg" class="msg"></div>
+    <div class="card race">
+      <h2 id="raceTitle"></h2>
+      <p>The questions are in your textbook. Each box shows the lesson and the question number. Answer each one as a paragraph.</p>
+      <p><b>R</b>eword and <b>A</b>nswer the question.</p>
+      <p><b>C</b>ite: quote the textbook word for word. The page number goes in your paragraph, right after the quote.</p>
+      <p><b>E</b>xplain how the quote proves your answer.</p>
+      <p id="raceS" class="hidden"><b>S</b>ummarize in one more sentence.</p>
+      <p>No quote from the textbook with a page number is a zero for that question.</p>
+      <p>Your work saves by itself. Press SUBMIT only when you are done. You cannot change it after.</p>
+    </div>
+    <div id="questions"></div>
+  </div>
+</div>
+
+<div id="gate" class="hidden"><div>
+  <h2 id="gateH">THIS ASSIGNMENT RUNS IN FULL SCREEN</h2>
+  <p id="gateP">Press the button to continue.</p>
+  <button id="gateBtn">GO TO FULL SCREEN</button>
+</div></div>
+
+<div id="ask" class="hidden"><div>
+  <h2 id="askH"></h2><div id="askBody"></div>
+  <button id="askNo"></button><button id="askYes"></button>
+</div></div>
+
+<div id="done" class="hidden"><div>
+  <h2>Your answers have been submitted.</h2>
+  <p id="doneWhat"></p>
+  <p id="doneWhen"></p>
+  <p>You can close this tab.</p>
+</div></div>
+<div id="check" class="hidden"></div>
+
+<script>
+/* The web app URL of the QFK tracker (ends in /exec). Which QFKs exist, their pages and their
+   question numbers all live in the tracker Sheet, so this file never changes when a QFK is added.
+   The questions themselves are NOT on this page: students read them in the book. */
+var TRACKER_URL='';
+
+var PARAMS=(function(){var o={};try{new URLSearchParams(location.search).forEach(function(v,k){o[k]=v;});}catch(e){}return o;})();
+var Q=String(PARAMS.q||decodeURIComponent((location.hash||'').replace(/^#/,''))||'').replace(/[^0-9A-Za-z. ]/g,'').trim().slice(0,30);
+var DEF=null,PIN='';
+function fresh(){return {sid:'',name:'',period:'',level:'',started:0,ans:{},typed:{},other:{},secs:{},
+  tabs:{n:0,secs:0},exits:0,tries:{paste:0,copy:0,cut:0,drop:0},keys:{},lockMode:'',savedAt:0};}
+var S=fresh();
+var working=false,released=false,lockOff=false,awayAt=0,focusKey='',focusAt=0,dirty=false,sending=false,lastCloud=0;
+function $(id){return document.getElementById(id);}
+function show(id){['listScreen','startScreen','pinScreen','work'].forEach(function(x){$(x).classList.toggle('hidden',x!==id);});}
+function lkey(sid){return 'qfk2::'+Q.toLowerCase()+'::'+sid;}
+function save(){
+  try{if(!S.sid||released)return;S.savedAt=Date.now();dirty=true;
+    localStorage.setItem(lkey(S.sid),JSON.stringify({S:S,def:DEF,pin:PIN}));}catch(e){}
+}
+function local(sid){try{var o=JSON.parse(localStorage.getItem(lkey(sid))||'null');return o&&o.S&&o.def?o:null;}catch(e){return null;}}
+function forget(sid){try{localStorage.removeItem(lkey(sid));}catch(e){}}
+function adopt(o){var n=fresh();for(var k in n){if(o&&o[k]!==undefined&&o[k]!==null)n[k]=o[k];}return n;}
+function need(){return DEF&&DEF.needS?DEF.needS:(S.level==='Honors'?4:3);}
+function sentences(t){var m=(t||'').match(/[^.!?]+[.!?]+["'”’)]*(\s|$)/g);return m?m.length:((t||'').trim()?1:0);}
+function inGame(){return working&&!released;}
+function ik(it){return it.l+'#'+it.n;}
+function label(it){return (it.l?it.l+'  ':'')+'#'+it.n;}
+function title(){return 'QFK '+(DEF?DEF.code:Q)+(DEF&&DEF.title?'  '+DEF.title:'');}
+
+/* ---------- talking to the tracker ---------- */
+function post(o,cb){
+  if(!TRACKER_URL){cb(null);return;}
+  o.kind='qfk';o.q=Q;
+  var once=false;function done(r){if(!once){once=true;cb(r);}}
+  setTimeout(function(){done(null);},20000);
+  try{
+    fetch(TRACKER_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(o)})
+      .then(function(r){return r.text();}).then(function(t){var j=null;try{j=JSON.parse(t);}catch(e){}done(j&&j.r?j:null);})
+      .catch(function(){done(null);});
+  }catch(e){done(null);}
+}
+function payload(act){
+  tick();
+  return {kind:'qfk',q:Q,act:act,studentNumber:S.sid,name:S.name,period:S.period,level:S.level,pin:PIN,
+    work:JSON.stringify(S),minutes:Math.round((Date.now()-S.started)/60000),
+    answers:(DEF?DEF.items:[]).map(function(it){var k=ik(it);return {k:k,text:S.ans[k]||'',typed:S.typed[k]||0,secs:S.secs[k]||0};}),
+    tabOuts:S.tabs.n,tabOutSeconds:S.tabs.secs,lockMode:S.lockMode||'',lockExits:S.exits,
+    pasteTries:(S.tries.paste||0)+(S.tries.drop||0),copyTries:S.tries.copy||0,cutTries:S.tries.cut||0,specialKeys:keySummary()};
+}
+/* the copy in the tracker: about once a minute while there is something new */
+function cloudSave(force,gap){
+  if(!inGame()||!TRACKER_URL||!PIN||sending)return;
+  if(!force&&(!dirty||Date.now()-lastCloud<(gap||55000)))return;
+  sending=true;lastCloud=Date.now();var stamp=S.savedAt;
+  post(payload('save'),function(j){
+    sending=false;
+    if(j&&j.r==='ok'){if(S.savedAt===stamp)dirty=false;}
+    else if(j&&j.r==='submitted'){finish(j.at);}
+  });
+}
+setInterval(function(){cloudSave(false);},15000);
+function beacon(){
+  try{if(!inGame()||!TRACKER_URL||!PIN||!dirty)return;
+    navigator.sendBeacon(TRACKER_URL,new Blob([JSON.stringify(payload('save'))],{type:'text/plain'}));lastCloud=Date.now();}catch(e){}
+}
+
+/* ---------- the list (a link with no QFK on the end) ---------- */
+function showList(){
+  show('listScreen');$('listMsg').className='msg';$('listMsg').textContent='Loading...';
+  post({act:'list'},function(j){
+    var box=$('listBox');box.innerHTML='';
+    if(!j||j.r!=='ok'){$('listMsg').className='msg bad';$('listMsg').textContent='The list did not load. Check the wifi and reload this page.';return;}
+    $('listMsg').textContent=j.list.length?'':'No QFK is assigned yet.';
+    j.list.forEach(function(d){
+      var a=document.createElement('a');a.href='?q='+encodeURIComponent(d.code);a.textContent='QFK '+d.code+(d.title?'  '+d.title:'');
+      var s=document.createElement('span');s.textContent=d.pages?'pages '+d.pages:'';a.appendChild(s);box.appendChild(a);
+    });
+  });
+}
+
+/* ---------- start ---------- */
+function startMsg(t,good){$('startMsg').className='msg '+(good?'good':'bad');$('startMsg').textContent=t;}
+$('sid').addEventListener('change',function(){
+  var v=this.value.replace(/[^0-9]/g,'');this.value=v;var o=v&&local(v);
+  if(o){$('sname').value=o.S.name||'';$('speriod').value=o.S.period||'';$('slevel').value=o.S.level||'';}
+});
+$('startBtn').addEventListener('click',function(){
+  var sid=$('sid').value.replace(/[^0-9]/g,''),nm=$('sname').value.trim(),pd=$('speriod').value,lv=$('slevel').value,miss=[],btn=this;
+  if(!sid)miss.push('student number');if(!nm)miss.push('name');if(!pd)miss.push('period');if(!lv)miss.push('class');
+  if(miss.length){startMsg('Fill in your '+miss.join(', ')+'.');return;}
+  S=fresh();S.sid=sid;S.name=nm;S.period=pd;S.level=lv;DEF=null;PIN='';
+  enterLock();
+  btn.disabled=true;startMsg('Loading...',true);
+  post({act:'open',studentNumber:sid,name:nm,period:pd,level:lv},function(j){
+    btn.disabled=false;startMsg('');
+    var mine=local(sid);
+    if(!j||j.r==='busy'||j.r==='error'){
+      if(mine&&mine.pin){DEF=mine.def;pinAsk(true);return;}
+      startMsg(TRACKER_URL?'It did not load. Check the wifi, then press START again.':'This page is not connected to the tracker yet.');leaveLock();return;
+    }
+    if(j.r==='noqfk'){startMsg('This QFK is not assigned yet.');leaveLock();return;}
+    if(j.r==='badqfk'){startMsg('This QFK is not set up right. Tell your teacher.');leaveLock();return;}
+    if(j.r==='submitted'){forget(sid);finish(j.at);return;}
+    DEF=j.def;
+    if(j.r==='pin'){pinAsk(false);return;}
+    /* new in the tracker. A copy on this Chromebook means it never got there (wifi was down). */
+    if(mine&&mine.pin){pinAsk(true);return;}
+    pinSet();
+  });
+});
+
+/* ---------- save code ---------- */
+var pinMode='',overArmed=false,pinOffline=false;
+function pinMsg(t,good){$('pinMsg').className='msg '+(good?'good':'bad');$('pinMsg').textContent=t;}
+function pinSet(){
+  pinMode='set';show('pinScreen');$('pinSkill').textContent=title();
+  $('pinH').textContent='PICK A SAVE CODE';
+  $('pinP').textContent='Type 4 numbers. Use your birth month and year (March 2009 is 0309), or pick your own. You need this code to get your work back on any Chromebook. If you forget it, you start over.';
+  $('pinGo').textContent='SAVE MY CODE AND BEGIN';$('pinOver').classList.add('hidden');$('pinIn').value='';pinMsg('');$('pinIn').focus();
+}
+function pinAsk(offline){
+  pinMode='enter';pinOffline=!!offline;overArmed=false;show('pinScreen');$('pinSkill').textContent=title();
+  $('pinH').textContent='YOUR WORK IS SAVED';
+  $('pinP').textContent='Type your 4 number save code to get your work back.';
+  $('pinGo').textContent='LOAD MY WORK';$('pinOver').textContent='START OVER';$('pinOver').classList.remove('hidden');$('pinIn').value='';pinMsg('');$('pinIn').focus();
+}
+$('pinIn').addEventListener('input',function(){this.value=this.value.replace(/[^0-9]/g,'').slice(0,4);});
+$('pinIn').addEventListener('keydown',function(e){if(e.key==='Enter')$('pinGo').click();});
+$('pinGo').addEventListener('click',function(){
+  var p=$('pinIn').value.replace(/[^0-9]/g,''),btn=this;
+  if(p.length!==4){pinMsg('Type 4 numbers.');return;}
+  if(pinMode==='set'){PIN=p;S.started=Date.now();begin();cloudSave(true);return;}
+  var mine=local(S.sid);
+  function useLocal(){var keep={name:S.name,period:S.period};S=adopt(mine.S);S.name=keep.name;S.period=keep.period;PIN=p;begin();}
+  if(pinOffline){
+    if(mine&&mine.pin===p){useLocal();}else pinMsg('That is not the code. Try again.');
+    return;
+  }
+  btn.disabled=true;pinMsg('Loading...',true);
+  post({act:'load',studentNumber:S.sid,pin:p,level:S.level},function(j){
+    btn.disabled=false;pinMsg('');
+    if(!j||j.r==='busy'||j.r==='error'){
+      if(mine&&mine.pin===p){useLocal();return;}
+      pinMsg('It did not load. Check the wifi and try again.');return;
+    }
+    if(j.r==='submitted'){forget(S.sid);finish(j.at);return;}
+    if(j.r==='wrongpin'||j.r==='pin'){pinMsg('That is not the code. Try again.');return;}
+    DEF=j.def||DEF;PIN=p;
+    var cloud=null;try{cloud=j.work?JSON.parse(j.work):null;}catch(e){}
+    var pick=cloud;
+    if(mine&&mine.pin===p&&(!cloud||(mine.S.savedAt||0)>(cloud.savedAt||0)+1000))pick=mine.S;
+    var keep={name:S.name,period:S.period,sid:S.sid};
+    if(pick){S=adopt(pick);}
+    S.sid=keep.sid;S.name=keep.name;S.period=keep.period;
+    if(!S.started)S.started=Date.now();
+    begin();
+  });
+});
+$('pinOver').addEventListener('click',function(){
+  var btn=this;
+  if(pinOffline){pinMsg('Starting over needs the wifi. Tell your teacher.');return;}
+  if(!overArmed){overArmed=true;btn.textContent='PRESS AGAIN TO ERASE AND START OVER';pinMsg('This ERASES your saved work. It cannot be undone.');return;}
+  btn.disabled=true;pinMsg('Working...',true);
+  post({act:'reset',studentNumber:S.sid,level:S.level},function(j){
+    btn.disabled=false;
+    if(j&&j.r==='submitted'){forget(S.sid);finish(j.at);return;}
+    if(!j||j.r!=='ok'){overArmed=false;btn.textContent='START OVER';pinMsg('It did not work. Check the wifi and try again.');return;}
+    forget(S.sid);DEF=j.def||DEF;pinSet();
+  });
+});
+
+/* ---------- the work screen ---------- */
+function begin(){
+  if(DEF&&DEF.level)S.level=DEF.level;
+  working=true;released=false;
+  document.title=title();
+  $('barTitle').textContent=title()+(DEF.pages?'  (pages '+DEF.pages+')':'');
+  $('who').textContent=S.name+'  |  '+S.sid+'  |  Period '+S.period;
+  $('raceTitle').textContent=need()===4?'R.A.C.E.S. format, 4 sentences per question':'R.A.C.E. format, 3 sentences per question';
+  $('raceS').classList.toggle('hidden',need()!==4);
+  var box=$('questions');box.innerHTML='';
+  DEF.items.forEach(function(it){
+    var card=document.createElement('div');card.className='card';
+    var h=document.createElement('div');h.className='q';h.textContent=label(it);
+    card.appendChild(h);card.appendChild(area(ik(it)));box.appendChild(card);
+  });
+  $('topMsg').textContent='';
+  show('work');save();
+  if(!lockOff&&!isFull())showGate(false);
+}
+function area(k){
+  var ta=document.createElement('textarea');ta.value=S.ans[k]||'';ta.setAttribute('data-k',k);
+  ta.setAttribute('autocomplete','off');ta.setAttribute('autocorrect','off');ta.setAttribute('autocapitalize','sentences');
+  ta.addEventListener('beforeinput',function(e){
+    try{
+      var t=e.inputType||'';
+      if(t==='insertFromPaste'||t==='insertFromDrop'||t==='insertFromYank'){e.preventDefault();return;}
+      var n=(e.data||'').length;
+      if(t==='insertText'||t==='insertLineBreak'||t==='insertParagraph')S.typed[k]=(S.typed[k]||0)+(n||1);
+      else if(t.indexOf('insert')===0)S.other[k]=(S.other[k]||0)+n;
+    }catch(err){}
+  });
+  ta.addEventListener('input',function(){if(released)return;S.ans[k]=ta.value;save();});
+  ta.addEventListener('focus',function(){tick();focusKey=k;focusAt=Date.now();cloudSave(false,8000);});
+  /* leaving a box sends that work to the tracker right away */
+  ta.addEventListener('blur',function(){tick();focusKey='';cloudSave(false,8000);});
+  return ta;
+}
+function tick(){
+  if(focusKey&&focusAt){var d=Math.round((Date.now()-focusAt)/1000);if(d>0&&d<1800)S.secs[focusKey]=(S.secs[focusKey]||0)+d;}
+  focusAt=Date.now();
+}
+
+/* ---------- full-screen lock ---------- */
+function isFull(){return !!(document.fullscreenElement||document.webkitFullscreenElement);}
+function canFull(){return !!(document.fullscreenEnabled||document.webkitFullscreenEnabled);}
+function enterLock(){
+  if(lockOff||!canFull()){lockOff=true;S.lockMode='off (not supported)';hideGate();return;}
+  if(isFull()){S.lockMode='on';hideGate();return;}
+  var el=document.documentElement,p;
+  try{p=(el.requestFullscreen||el.webkitRequestFullscreen).call(el);}catch(e){p=null;}
+  var ok=function(){S.lockMode='on';hideGate();try{if(navigator.keyboard&&navigator.keyboard.lock)navigator.keyboard.lock();}catch(e){}};
+  var fail=function(){lockOff=true;S.lockMode='off (refused)';hideGate();};
+  if(p&&p.then)p.then(ok,fail);else setTimeout(function(){isFull()?ok():fail();},300);
+}
+function leaveLock(){
+  try{if(navigator.keyboard&&navigator.keyboard.unlock)navigator.keyboard.unlock();}catch(e){}
+  try{if(isFull())(document.exitFullscreen||document.webkitExitFullscreen).call(document);}catch(e){}
+  hideGate();
+}
+function showGate(left){
+  $('gateH').textContent=left?'YOU LEFT THE ASSIGNMENT':'THIS ASSIGNMENT RUNS IN FULL SCREEN';
+  $('gateP').textContent=left?'This was recorded. Press the button to go back to your work.':'Press the button to continue.';
+  $('gate').classList.remove('hidden');
+}
+function hideGate(){$('gate').classList.add('hidden');}
+$('gateBtn').addEventListener('click',function(){enterLock();if(working)save();});
+function onFsChange(){
+  if(!inGame()||lockOff)return;
+  if(!isFull()){
+    showGate(true);
+    /* counted a moment later, so closing the tab at the end of class is not logged as an exit */
+    setTimeout(function(){if(inGame()){S.exits++;save();beacon();}},300);
+  }
+}
+document.addEventListener('fullscreenchange',onFsChange);
+document.addEventListener('webkitfullscreenchange',onFsChange);
+
+/* ---------- leaving the page ---------- */
+function away(){if(inGame()&&!awayAt)awayAt=Date.now();tick();focusAt=0;}
+function back(){
+  if(awayAt){var s=Math.round((Date.now()-awayAt)/1000);awayAt=0;if(s>=2&&inGame()){S.tabs.n++;S.tabs.secs+=s;save();}}
+  if(focusKey)focusAt=Date.now();
+}
+document.addEventListener('visibilitychange',function(){if(document.hidden){away();beacon();}else back();});
+window.addEventListener('blur',away);window.addEventListener('focus',back);
+window.addEventListener('pagehide',function(){beacon();});
+
+/* ---------- no paste, copy, cut, drag-in, right-click. Silent, counted. ---------- */
+['paste','copy','cut','drop'].forEach(function(kind){
+  document.addEventListener(kind,function(e){
+    try{if(!inGame())return;e.preventDefault();e.stopPropagation();S.tries[kind]=(S.tries[kind]||0)+1;save();}catch(err){}
+  },true);
+});
+document.addEventListener('dragover',function(e){if(inGame())e.preventDefault();},true);
+document.addEventListener('contextmenu',function(e){if(inGame()){e.preventDefault();e.stopPropagation();}},true);
+
+/* ---------- special keys: counted, and stopped where the browser allows ---------- */
+var lastKey='';
+function keyName(e){
+  var k=e.key||'',c=e.code||'';
+  if(k==='Shift'||k==='CapsLock'||k==='Control'||k==='Alt'||k==='AltGraph'||k==='Dead'||k==='Process')return'';
+  if(k==='Meta'||k==='OS')return'Launcher';
+  var mods=(e.ctrlKey?'Ctrl+':'')+(e.altKey?'Alt+':'')+(e.metaKey?'Launcher+':'');
+  if(k.length===1){
+    if(!mods)return'';
+    var low=k.toLowerCase();
+    if(e.ctrlKey&&!e.altKey&&!e.metaKey&&'acvxzy0-=+'.indexOf(low)>=0)return'';
+    return mods+(e.shiftKey?'Shift+':'')+k.toUpperCase();
+  }
+  if(!mods&&/^(Backspace|Delete|Enter|Tab|Arrow|Home|End|PageUp|PageDown|Escape|AudioVolume|BrightnessUp|BrightnessDown|Insert)/.test(k))return'';
+  if(k==='Unidentified')return mods+'Key('+(c||'?')+')';
+  return mods+k;
+}
+document.addEventListener('keydown',function(e){
+  try{
+    if(e.repeat||!inGame())return;
+    if(e.key==='Alt'&&e.metaKey&&lastKey==='Launcher'&&S.keys.Launcher>0){S.keys.Launcher--;if(!S.keys.Launcher)delete S.keys.Launcher;lastKey='';save();return;}
+    var n=keyName(e);if(!n)return;
+    S.keys[n]=(S.keys[n]||0)+1;lastKey=n;save();
+    if(n!=='Launcher')e.preventDefault();
+  }catch(err){}
+},true);
+function keySummary(){var k=S.keys||{};return Object.keys(k).sort(function(a,b){return k[b]-k[a];}).map(function(n){return n+' x'+k[n];}).join(', ').slice(0,400);}
+
+/* ---------- submit: one time, final ---------- */
+function missing(){
+  var m=[];
+  DEF.items.forEach(function(it){
+    var t=(S.ans[ik(it)]||'').trim();
+    if(!t)m.push(label(it)+': nothing written');
+    else if(sentences(t)<need())m.push(label(it)+': '+sentences(t)+' of '+need()+' sentences');
+  });
+  return m;
+}
+function askBox(title,html,yes,no,cb){
+  $('askH').textContent=title;$('askBody').innerHTML=html;$('askYes').textContent=yes;$('askNo').textContent=no;
+  $('ask').classList.remove('hidden');
+  $('askYes').onclick=function(){$('ask').classList.add('hidden');cb(true);};
+  $('askNo').onclick=function(){$('ask').classList.add('hidden');cb(false);};
+}
+function say(t,cls){$('topMsg').className='msg '+(cls||'');$('topMsg').textContent=t;try{window.scrollTo(0,0);}catch(e){}}
+$('finishBtn').addEventListener('click',function(){
+  var btn=this,miss=missing();
+  var li=miss.map(function(m){return '<li>'+m.replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</li>';}).join('');
+  askBox('SUBMIT YOUR ANSWERS?',(miss.length?'<p>Still missing:</p><ul>'+li+'</ul>':'')+'<p>This is final. You cannot change your answers after you submit.</p>',
+    'SUBMIT','KEEP WORKING',function(y){
+    if(!y)return;
+    btn.disabled=true;say('Sending...');
+    var tries=0;
+    (function go(){
+      tries++;
+      post(payload('submit'),function(j){
+        if(j&&(j.r==='ok'||j.r==='submitted')){finish(j.at);return;}
+        if(tries<3){setTimeout(go,3000);return;}
+        btn.disabled=false;
+        say(j&&j.r==='wrongpin'?'It did not send. Tell your teacher.'
+          :'It did NOT send. Your answers are still here and saved on this Chromebook. Check the wifi and press SUBMIT again.','bad');
+      });
+    })();
+  });
+});
+function finish(at){
+  released=true;working=false;dirty=false;
+  forget(S.sid);S.ans={};
+  $('questions').innerHTML='';
+  ['listScreen','startScreen','pinScreen','work','ask'].forEach(function(x){$(x).classList.add('hidden');});
+  leaveLock();
+  $('doneWhat').textContent=title();
+  $('doneWhen').textContent=at?'Turned in at '+at:'';
+  $('done').classList.remove('hidden');
+}
+
+/* ---------- open ---------- */
+if(Q){document.title='QFK '+Q;$('startTitle').textContent='QFK '+Q;show('startScreen');}
+else showList();
+
+/* ---------- teacher readout: add &check=1 to the address ---------- */
+if(PARAMS.check==='1'){
+  $('check').classList.remove('hidden');
+  setInterval(function(){
+    $('check').innerHTML='full screen allowed: '+canFull()+' | in full screen: '+isFull()+' | lock: '+(S.lockMode||'-')+
+      '<br>exits '+S.exits+' | tab-outs '+S.tabs.n+' ('+S.tabs.secs+'s) | paste '+(S.tries.paste||0)+' copy '+(S.tries.copy||0)+' cut '+(S.tries.cut||0)+
+      '<br>special keys: '+(keySummary()||'none')+(lastKey?' | last: '+lastKey:'')+
+      '<br>tracker: '+(TRACKER_URL?'set':'NOT SET')+' | unsaved to tracker: '+dirty;
+  },700);
+}
+</script>
+</body>
+</html>
