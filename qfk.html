@@ -60,7 +60,7 @@ textarea{min-height:170px;resize:vertical}
     <div class="skill">Quest for Knowledge</div>
     <h2 id="startTitle"></h2>
     <p>You need your textbook. The questions are in the book. Every answer is typed here as a paragraph, with a quote and page number from the book.</p>
-    <p><b>This assignment runs in full screen. Leaving full screen results in a lower grade.</b></p>
+    <p><b>This assignment runs in full screen. If you leave full screen, the most you can score on it is 50%. If you leave a second time, you get a zero.</b></p>
     <label for="sid">Student number</label><input id="sid" inputmode="numeric" autocomplete="off">
     <label for="sname">First and last name</label><input id="sname" autocomplete="off">
     <div class="row">
@@ -100,7 +100,7 @@ textarea{min-height:170px;resize:vertical}
       <p><b>E</b>xplain how the quote proves your answer.</p>
       <p id="raceS" class="hidden"><b>S</b>ummarize in one more sentence.</p>
       <p>No quote from the textbook with a page number is a zero for that question.</p>
-      <p><b>Stay in full screen. Leaving full screen results in a lower grade.</b></p>
+      <p><b>Stay in full screen. If you leave, the most you can score on this assignment is 50%. If you leave a second time, you get a zero.</b></p>
       <p>Your work saves by itself. Press SUBMIT only when you are done. You cannot change it after.</p>
     </div>
     <div id="questions"></div>
@@ -365,7 +365,7 @@ function leaveLock(){
 }
 function showGate(left){
   $('gateH').textContent=left?'YOU LEFT THE ASSIGNMENT':'THIS ASSIGNMENT RUNS IN FULL SCREEN';
-  $('gateP').textContent=left?'This was recorded. Leaving full screen results in a lower grade. Press the button to go back to your work.':'Press the button to continue.';
+  $('gateP').textContent=left?'This was recorded. The most you can score on this assignment is now 50%. If you leave full screen again, you get a zero. Press the button to go back to your work.':'Press the button to continue.';
   $('gate').classList.remove('hidden');
 }
 function hideGate(){$('gate').classList.add('hidden');}
