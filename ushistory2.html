@@ -548,7 +548,7 @@ var BASEKEY='gridgame-'+CFG.slug+'-v1';
 var S={sid:'',name:'',period:'',pos:{},arrows:[],expl:{},loops:{},trayWhy:{},undo:[],
        crit:[false,false,false,false,false,false,false],spineChecked:false,
        t0:0,pastes:{expl:0,chars:0},pasteLog:[],tabs:{n:0,secs:0,x:0},awayLog:[],keys:{},lastSubmit:'',stage:0,
-       pin:'',savedAt:0};
+       pin:'',savedAt:0,typed:{},tk:1,final:''};
 function slotKey(){return BASEKEY+(S.sid?'::'+String(S.sid).replace(/\D/g,''):'');}
 var cloudDirty=false;
 function save(){try{S.savedAt=Date.now();cloudDirty=true;localStorage.setItem(slotKey(),JSON.stringify(S));}catch(e){}}
@@ -568,6 +568,15 @@ function loadSlot(sid){
     var d=localStorage.getItem(k);
     if(!d)return false;
     var o=JSON.parse(d);for(var key in S)if(o[key]!==undefined)S[key]=o[key];
+    /* typed-by-key counts and the final mark belong to THIS board only (2026-12-15).
+       A board that already had words in it before key counting existed is marked tk=0,
+       so the tracker leaves its Typed % blank instead of showing a false low number. */
+    S.typed=(o.typed&&typeof o.typed==='object')?o.typed:{};S.final=o.final||'';
+    if(o.tk===undefined){
+      var hadWords=false,kk;
+      for(kk in (o.expl||{}))if(String(o.expl[kk]||'').trim())hadWords=true;
+      S.tk=hadWords?0:1;
+    }else S.tk=o.tk?1:0;
     pruneGone();
     return true;
   }catch(e){return false;}
@@ -683,7 +692,7 @@ function cloudBody(){
   if(cloudReset)b.reset=true;      /* they chose START A NEW BOARD: this board and code replace the saved one */
   return b;
 }
-function cloudReady(){return cloudState==='on'&&!cloudBad&&!!S.sid&&/^\d{4}$/.test(S.pin||'')&&S.stage>=1;}
+function cloudReady(){return cloudState==='on'&&!cloudBad&&!S.final&&!!S.sid&&/^\d{4}$/.test(S.pin||'')&&S.stage>=1;}
 function cloudSave(){
   if(!cloudReady()||!cloudDirty)return;
   cloudDirty=false;
@@ -732,6 +741,18 @@ function cloudOnNumber(v,hadLocal,localAt){
   cloudPost({load:true,studentNumber:v},function(t){
     t=t.replace(/\s+/g,'');
     if(S.sid!==v)return;
+    /* FINAL (2026-12-15, Mike). The tracker says this student already turned this game in:
+       show the submitted screen, on any Chromebook. If this Chromebook thinks it was turned in
+       but the tracker no longer does, the teacher cleared Turned In to reopen it. */
+    if(t==='submitted'){
+      cloudState='off';
+      if(!S.final){S.final='yes';try{localStorage.setItem(slotKey(),JSON.stringify(S));}catch(e){}}
+      doneScreen();return;
+    }
+    if(S.final&&(t==='none'||t==='pin')){
+      S.final='';S.lastSubmit='';try{localStorage.setItem(slotKey(),JSON.stringify(S));}catch(e){}
+      doneHide();flash('Your teacher reopened your board.','ok');
+    }
     if(t!=='none'&&t!=='pin'){cloudState='off';return;}     /* old tracker script, or no connection */
     cloudState='on';
     if(t!=='pin')return;                                     /* nothing saved for this student yet */
@@ -817,6 +838,72 @@ function pinSet(){
 setInterval(function(){
   try{if(cloudState==='on'&&!cloudBad&&!pinOpen&&S.sid&&S.stage>=1&&!/^\d{4}$/.test(S.pin||''))pinSet();}catch(e){}
 },3000);
+
+/* ---------------- typed by key, device, final screen (2026-12-15, Mike) ----------------
+   TYPED BY KEY: counts the characters that arrive one key press at a time in each answer box.
+   Words that get into a box any other way (voice typing, autofill, an extension, a script)
+   are not counted, so the tracker can show how much of a sentence was really typed.
+   Counted only. Nothing is blocked here and the student sees nothing. */
+document.addEventListener('beforeinput',function(e){
+  try{
+    var t=e.target;if(!t||!t.closest||(t.tagName!=='TEXTAREA'&&t.tagName!=='INPUT'))return;
+    if(!t.closest('.expl')&&!t.closest('.loopbox')&&!t.closest('.trayleft'))return;
+    var k=t.getAttribute('data-pk')||'',ty=e.inputType||'';if(!k)return;
+    if(ty==='insertText'||ty==='insertLineBreak'||ty==='insertParagraph'){
+      if(!S.typed||typeof S.typed!=='object')S.typed={};
+      S.typed[k]=(S.typed[k]||0)+((e.data||'').length||1);
+    }
+  }catch(err){}
+},true);
+/* what kind of device this is, read from what the browser says about itself */
+function deviceName(){
+  try{
+    var u=navigator.userAgent||'';
+    if(/CrOS/.test(u))return'Chromebook';
+    if(/iPhone|iPod/.test(u))return'iPhone';
+    if(/iPad/.test(u)||(/Macintosh/.test(u)&&navigator.maxTouchPoints>1))return'iPad';
+    if(/Android/.test(u))return /Mobile/.test(u)?'Android phone':'Android tablet';
+    if(/Macintosh|Mac OS X/.test(u))return'Mac';
+    if(/Windows/.test(u))return'Windows PC';
+    if(/Linux|X11/.test(u))return'Linux PC';
+    return'Other';
+  }catch(e){return'';}
+}
+/* FINAL: once the game is turned in, this screen is all the student sees. */
+var doneShown=false;
+function doneScreen(){
+  doneShown=true;
+  try{lockRelease();}catch(e){}
+  try{document.getElementById('app').inert=true;}catch(e){}
+  try{var ab=document.getElementById('askbox');if(ab)ab.style.display='none';}catch(e){}
+  var o=document.getElementById('donescreen');
+  if(!o){
+    o=document.createElement('div');o.id='donescreen';
+    o.style.cssText='position:fixed;left:0;top:0;right:0;bottom:0;z-index:9600;background:#0d0a18;display:flex;'+
+      'align-items:center;justify-content:center;padding:20px;text-align:center;';
+    document.body.appendChild(o);
+    var st=document.createElement('style');st.textContent='@media print{#donescreen{display:none!important;}}';
+    document.head.appendChild(st);
+  }
+  var when=(S.final&&S.final!=='yes')?'<br>Sent at '+esc(S.final)+'.':'';
+  o.innerHTML='<div style="max-width:640px;color:#F5EFE0;font-size:20px;line-height:1.5;">'+
+    '<div style="font-size:30px;font-weight:900;color:#3ddc84;margin-bottom:12px;">Your assignment has been submitted.</div>'+
+    'Student #'+esc(S.sid)+when+'<br>It is final and cannot be changed.'+
+    (boardStarted()?'<div style="margin-top:20px;"><button class="btn teal" id="donePrint">PRINT / SAVE AS PDF</button></div>':'')+
+    '<div style="margin-top:26px;font-size:15px;color:#9c90b8;">Not your student number? '+
+    '<button class="btn" id="doneOther" style="font-size:13px;">CHANGE NUMBER</button></div></div>';
+  o.style.display='flex';
+  var dp=document.getElementById('donePrint');
+  if(dp)dp.onclick=function(){try{buildReport();}catch(e){}setTimeout(function(){window.print();},200);};
+  document.getElementById('doneOther').onclick=function(){try{location.reload();}catch(e){}};
+}
+function doneHide(){
+  doneShown=false;
+  try{var o=document.getElementById('donescreen');if(o)o.style.display='none';}catch(e){}
+  try{document.getElementById('app').inert=false;}catch(e){}
+  try{lockReleased=false;lockGate();}catch(e){}
+}
+setInterval(function(){try{if(S.final&&S.sid&&!doneShown)doneScreen();}catch(e){}},1500);
 
 /* ---------------- identity ---------------- */
 var psid=document.getElementById('psid'),pn=document.getElementById('pname'),pp=document.getElementById('pperiod');
@@ -1820,6 +1907,8 @@ function trackerPayload(){
     pastedTextPerArrow:perArrow.map(function(p){return p.text;}),
     pastedOther:(S.pasteLog||[]).filter(function(e){return !arrowKeys[e.k];}).slice(0,40).map(function(e){
       return{where:pasteWhere(e.k),chars:e.n||0,text:(e.d?'[dragged in] ':'')+(e.x||'')};}),
+    device:deviceName(),final:false,typedTracked:!!S.tk,
+    typedPerArrow:S.arrows.map(function(a){return (S.typed&&S.typed[a.f+'>'+a.t])||0;}),
     ts:new Date().toISOString()};
 }
 function sendTracker(){
@@ -1890,7 +1979,11 @@ document.getElementById('finishBtn').addEventListener('click',function(){
   }
   go(5);
   var warn=document.getElementById('finishWarn');warn.textContent='';
-  finishNow(btn,workMissing());
+  /* FINAL (2026-12-15, Mike). One turn-in. They are told before it is sent. */
+  var miss=workMissing();
+  askBox('<b>TURN IT IN?</b><br>This is final. Once it is sent you cannot change your board or your sentences.'+
+    (miss.length?'<div style="text-align:left;font-size:16px;margin:12px 0 4px;"><b>Still missing:</b><br>&bull; '+miss.join('<br>&bull; ')+'</div>':''),
+    miss.length?'TURN IT IN AS IS':'TURN IT IN',function(){finishNow(btn,miss);},'KEEP WORKING');
 });
 var submitMissing=[];
 function workMissing(){
@@ -1914,7 +2007,7 @@ function workMissing(){
 var autoAt=0;
 function autoSend(){
   try{
-    if(!S.sid||!TRACKER_URL||TRACKER_URL.indexOf('http')!==0)return;
+    if(!S.sid||S.final||!TRACKER_URL||TRACKER_URL.indexOf('http')!==0)return;
     if(!Object.keys(S.pos||{}).length)return;
     if(Date.now()-autoAt<90000)return;
     autoAt=Date.now();
@@ -1965,23 +2058,15 @@ function finishNow(btn,missing){
   submitTracker(function(ok){
     btn.disabled=false;
     var now=new Date(),when=now.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
-    if(ok===true){
-      S.lastSubmit=when+' on '+now.toLocaleDateString();save();
-      if(!submitMissing.length){
-        /* done: let them out so they can save the PDF and reach Google Classroom */
-        lockRelease();
-        showSubmit('ok','<b>Your assignment has been submitted.</b> Sent at '+when+' for student #'+esc(S.sid)+
-          '. Next, choose <b>Save as PDF</b> and turn that in on Google Classroom as your backup.');
-        printSoon();
-      }else{
-        showSubmit('ok','<b>Your work so far has been submitted.</b> Sent at '+when+' for student #'+esc(S.sid)+
-          '. It is not finished yet. Press SUBMIT &amp; PRINT again when it is.');
-        askBox('<b>YOUR WORK WAS SENT</b><br><span style="font-size:16px">It is not finished yet. Still missing:</span>'+
-          '<div style="text-align:left;font-size:16px;margin:10px 0 12px;">&bull; '+submitMissing.join('<br>&bull; ')+'</div>'+
-          'Keep working and press SUBMIT &amp; PRINT again when you are done, or print it the way it is.<br>'+
-          '<b>Do not fill boxes with nonsense.</b> A blank box and a junk box are graded the same.',
-          'PRINT IT AS IS',function(){lockRelease();printSoon();},'KEEP WORKING');
-      }
+    if(ok===true||ok==='submitted'){
+      /* FINAL (2026-12-15, Mike). One turn-in. The tracker stamps Turned In and takes no more
+         changes for this student. The page shows the submitted screen and nothing else.
+         'submitted' means the tracker already had this game turned in for this number. */
+      if(ok===true)S.lastSubmit=when+' on '+now.toLocaleDateString();
+      S.final=S.lastSubmit||'yes';save();
+      showSubmit('ok','<b>Your assignment has been submitted.</b>');
+      doneScreen();
+      if(ok===true)printSoon();
       return;
     }
     if(ok==='busy'){
@@ -2019,7 +2104,8 @@ function submitTracker(done){
   var fin=false;function end(ok){if(fin)return;fin=true;done(ok);}
   if(!TRACKER_URL||TRACKER_URL.indexOf('http')!==0){end(null);return;}
   if(!window.fetch){sendTracker();end(null);return;}
-  var body=JSON.stringify(trackerPayload()),head={'Content-Type':'text/plain;charset=UTF-8'};
+  var fp=trackerPayload();fp.final=true;
+  var body=JSON.stringify(fp),head={'Content-Type':'text/plain;charset=UTF-8'};
   function blind(){
     fetch(TRACKER_URL,{method:'POST',mode:'no-cors',keepalive:true,headers:head,body:body})
       .then(function(){end(true);},function(){end(false);});
@@ -2029,7 +2115,8 @@ function submitTracker(done){
       .then(function(r){return r.text();})
       .then(function(t){
         t=String(t||'').replace(/\s+/g,'').toLowerCase();
-        if(t==='ok')end(true);
+        if(t==='submitted')end('submitted');
+        else if(t==='ok')end(true);
         else if(t==='busy')end('busy');
         else if(t==='error'||t==='nogame')end('error');
         else end(true);

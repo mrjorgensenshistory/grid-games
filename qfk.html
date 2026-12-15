@@ -60,7 +60,7 @@ textarea{min-height:170px;resize:vertical}
     <div class="skill">Quest for Knowledge</div>
     <h2 id="startTitle"></h2>
     <p>You need your textbook. The questions are in the book. Every answer is typed here as a paragraph, with a quote and page number from the book.</p>
-    <p><b>This assignment runs in full screen. If you leave full screen, the most you can score on it is 50%. If you leave a second time, you get a zero.</b></p>
+    <p><b>This assignment runs in full screen. Leaving full screen results in a lower grade.</b></p>
     <label for="sid">Student number</label><input id="sid" inputmode="numeric" autocomplete="off">
     <label for="sname">First and last name</label><input id="sname" autocomplete="off">
     <div class="row">
@@ -100,7 +100,7 @@ textarea{min-height:170px;resize:vertical}
       <p><b>E</b>xplain how the quote proves your answer.</p>
       <p id="raceS" class="hidden"><b>S</b>ummarize in one more sentence.</p>
       <p>No quote from the textbook with a page number is a zero for that question.</p>
-      <p><b>Stay in full screen. If you leave, the most you can score on this assignment is 50%. If you leave a second time, you get a zero.</b></p>
+      <p><b>Stay in full screen. Leaving full screen results in a lower grade.</b></p>
       <p>Your work saves by itself. Press SUBMIT only when you are done. You cannot change it after.</p>
     </div>
     <div id="questions"></div>
@@ -136,7 +136,7 @@ var PARAMS=(function(){var o={};try{new URLSearchParams(location.search).forEach
 var Q=String(PARAMS.q||decodeURIComponent((location.hash||'').replace(/^#/,''))||'').replace(/[^0-9A-Za-z. ]/g,'').trim().slice(0,30);
 var DEF=null,PIN='';
 function fresh(){return {sid:'',name:'',period:'',level:'',started:0,ans:{},typed:{},other:{},secs:{},
-  tabs:{n:0,secs:0},exits:0,tries:{paste:0,copy:0,cut:0,drop:0},keys:{},lockMode:'',savedAt:0};}
+  tabs:{n:0,secs:0},exits:0,tries:{paste:0,copy:0,cut:0,drop:0},pl:[],keys:{},lockMode:'',savedAt:0};}
 var S=fresh();
 var working=false,released=false,lockOff=false,awayAt=0,focusKey='',focusAt=0,dirty=false,sending=false,lastCloud=0;
 function $(id){return document.getElementById(id);}
@@ -174,11 +174,31 @@ function post(o,cb){
       .catch(function(){done(null);});
   }catch(e){done(null);}
 }
+/* what kind of device this is, read from what the browser says about itself */
+function deviceName(){
+  try{
+    var u=navigator.userAgent||'';
+    if(/CrOS/.test(u))return'Chromebook';
+    if(/iPhone|iPod/.test(u))return'iPhone';
+    if(/iPad/.test(u)||(/Macintosh/.test(u)&&navigator.maxTouchPoints>1))return'iPad';
+    if(/Android/.test(u))return /Mobile/.test(u)?'Android phone':'Android tablet';
+    if(/Macintosh|Mac OS X/.test(u))return'Mac';
+    if(/Windows/.test(u))return'Windows PC';
+    if(/Linux|X11/.test(u))return'Linux PC';
+    return'Other';
+  }catch(e){return'';}
+}
+function pastedFor(k){
+  var n=0,x=[];
+  (S.pl||[]).forEach(function(e){if(e.k===k){n++;if(e.x)x.push((e.d?'[dragged in] ':'')+e.x);}});
+  return {n:n,text:x.join('  ||  ').slice(0,1500)};
+}
 function payload(act){
   tick();
   return {kind:'qfk',q:Q,act:act,studentNumber:S.sid,name:S.name,period:S.period,level:S.level,pin:PIN,
     work:JSON.stringify(S),minutes:worked(),
-    answers:(DEF?DEF.items:[]).map(function(it){var k=ik(it);return {k:k,text:S.ans[k]||'',typed:S.typed[k]||0,secs:S.secs[k]||0};}),
+    answers:(DEF?DEF.items:[]).map(function(it){var k=ik(it);var pf=pastedFor(k);return {k:k,text:S.ans[k]||'',typed:S.typed[k]||0,secs:S.secs[k]||0,pasteN:pf.n,pasted:pf.text};}),
+    device:deviceName(),pastedOther:pastedFor('').text,
     tabOuts:S.tabs.n,tabOutSeconds:S.tabs.secs,lockMode:S.lockMode||'',lockExits:S.exits,
     pasteTries:(S.tries.paste||0)+(S.tries.drop||0),copyTries:S.tries.copy||0,cutTries:S.tries.cut||0,specialKeys:keySummary()};
 }
@@ -365,7 +385,7 @@ function leaveLock(){
 }
 function showGate(left){
   $('gateH').textContent=left?'YOU LEFT THE ASSIGNMENT':'THIS ASSIGNMENT RUNS IN FULL SCREEN';
-  $('gateP').textContent=left?'This was recorded. The most you can score on this assignment is now 50%. If you leave full screen again, you get a zero. Press the button to go back to your work.':'Press the button to continue.';
+  $('gateP').textContent=left?'This was recorded. Leaving full screen results in a lower grade. Press the button to go back to your work.':'Press the button to continue.';
   $('gate').classList.remove('hidden');
 }
 function hideGate(){$('gate').classList.add('hidden');}
@@ -394,7 +414,19 @@ window.addEventListener('pagehide',function(){beacon();});
 /* ---------- no paste, copy, cut, drag-in, right-click. Silent, counted. ---------- */
 ['paste','copy','cut','drop'].forEach(function(kind){
   document.addEventListener(kind,function(e){
-    try{if(!inGame())return;e.preventDefault();e.stopPropagation();S.tries[kind]=(S.tries[kind]||0)+1;save();}catch(err){}
+    try{
+      if(!inGame())return;e.preventDefault();e.stopPropagation();S.tries[kind]=(S.tries[kind]||0)+1;
+      /* PASTED WORDS (2026-12-15, Mike). Nothing goes into the box. The exact words they tried
+         to paste or drag in are kept for the tracker, with the question they were aimed at.
+         First 300 characters of each try, 40 tries at most. */
+      if(kind==='paste'||kind==='drop'){
+        var txt='';try{txt=((kind==='drop'?e.dataTransfer:(e.clipboardData||window.clipboardData)).getData('text')||'');}catch(er2){}
+        var tg=e.target,pk=(tg&&tg.getAttribute&&tg.getAttribute('data-k'))||'';
+        if(!Array.isArray(S.pl))S.pl=[];
+        if(S.pl.length<40)S.pl.push({k:pk,n:txt.length,x:txt.slice(0,300),d:kind==='drop'?1:0});
+      }
+      save();
+    }catch(err){}
   },true);
 });
 document.addEventListener('dragover',function(e){if(inGame())e.preventDefault();},true);
